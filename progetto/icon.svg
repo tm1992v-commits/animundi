@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
 <!-- Animundi: icona generata da esempi/genera_icona.py (nessun asset esterno). -->
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <rect width="256" height="256" rx="52" fill="#18223f"/>
 <circle cx="128" cy="44" r="27" fill="#2a3866"/>
 <circle cx="128" cy="44" r="16" fill="#ffd36b"/>

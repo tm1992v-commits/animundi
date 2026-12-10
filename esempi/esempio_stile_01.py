@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Esempio dello stile grafico di Animundi: isometrico low-poly, tutto generato da codice (nessuna immagine esterna).
 import math, random, sys
 from PIL import Image, ImageDraw

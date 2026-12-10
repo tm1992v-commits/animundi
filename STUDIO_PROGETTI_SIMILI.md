@@ -1,8 +1,8 @@
 # Progetti simili e regole da riusare
-*11/12/2026 · ricerca dell'agente `ricercatore-fonti` (licenze lette su GitHub l'11/12) · Animundi è GPL-3.0-or-later.*
+*11/12/2026 · ricerca dell'agente `ricercatore-fonti` (licenze lette su GitHub l'11/12) · Animundi è AGPL-3.0-or-later (dall'11/12; la GPL-3.0 si può unire, sezione 13).*
 
 **Regola:** le idee e le formule si riusano sempre, riscritte da noi. Il **codice o i dati** si possono prendere solo se la
-licenza è compatibile con GPL-3.0, con l'ok di Carmelo e una riga in `COPYRIGHT.md`.
+licenza è compatibile con AGPL-3.0, con l'ok di Carmelo e una riga in `COPYRIGHT.md`.
 
 ## Cosa si può prendere
 | Progetto | Licenza | Codice/dati in Animundi? | Regole da studiare |

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 class_name World
 extends RefCounted
 ## Il mondo: unico punto che conosce orologio, casualità, comandi, eventi e

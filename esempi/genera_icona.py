@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Genera progetto/icon.svg nello stesso stile di esempio_stile_01 (isometrico low-poly, tutto da codice).
 import sys
 
@@ -103,6 +103,6 @@ persona(4.4, 2.6, 2, "#4070c8")
 albero(4.3, 4.3, 2, 0.75, (64, 142, 60))
 
 svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">\n'
-       '<!-- Animundi: icona generata da esempi/genera_icona.py (nessun asset esterno). -->\n<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n' + "\n".join(out) + "\n</svg>\n")
+       '<!-- Animundi: icona generata da esempi/genera_icona.py (nessun asset esterno). -->\n<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->\n' + "\n".join(out) + "\n</svg>\n")
 open(sys.argv[1], "w").write(svg)
 print("ok", len(out), "forme")

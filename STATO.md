@@ -10,7 +10,9 @@
   World con salva/riprendi) + esecutore di test nostro: **30/30 test passano** (rilanciati da Opus).
 - 11/12: esempio di stile grafico `esempi/esempio_stile_01.png` (bozza in Python, non ancora in Godot).
 
+- 11/12: licenza AGPL-3.0-or-later (testo ufficiale da gnu.org, sha256 0d96a4ff…abcb0).
+
 ## PROSSIMA SESSIONE
-- Parere di Carmelo sullo stile dell'esempio.
+- Quando c'è l'interfaccia: voce «Codice sorgente» nel menu (AGPL, sezione 13).
 - Compito 2: benchmark headless (ms per tick, RAM) con CSV; poi terreno a chunk.
 - Da sapere: un Godot di prova appeso (PID 6659, dal 10/12 23:57) non è stato chiuso: chiuderlo con ok.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: AGPL-3.0-or-later
 class_name TestCase
 extends RefCounted
 ## Base minima dei test: ogni asserzione fallita finisce in `failures`,
