@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Animundi: icona disegnata a mano in SVG (nessun asset esterno). Isola isometrica low-poly sotto un sole. -->
+  <rect width="256" height="256" rx="48" fill="#16214a"/>
+  <circle cx="128" cy="70" r="110" fill="#24366e" fill-opacity="0.6"/>
+  <circle cx="128" cy="66" r="70" fill="#31488a" fill-opacity="0.5"/>
+  <!-- sole / occhio divino -->
+  <circle cx="128" cy="62" r="26" fill="#ffd36b"/>
+  <circle cx="128" cy="62" r="36" fill="none" stroke="#ffd36b" stroke-opacity="0.35" stroke-width="5"/>
+  <!-- raggi -->
+  <g stroke="#ffd36b" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round">
+    <line x1="128" y1="14" x2="128" y2="22"/><line x1="80" y1="62" x2="88" y2="62"/><line x1="168" y1="62" x2="176" y2="62"/>
+    <line x1="94" y1="28" x2="100" y2="34"/><line x1="162" y1="28" x2="156" y2="34"/>
+  </g>
+  <!-- acqua (rombo largo) -->
+  <polygon points="128,112 230,165 128,218 26,165" fill="#2f7fc0"/>
+  <polygon points="26,165 128,218 128,230 26,177" fill="#1f5c93"/>
+  <polygon points="230,165 128,218 128,230 230,177" fill="#174a78"/>
+  <!-- isola: fianchi e cima -->
+  <polygon points="58,158 128,194 128,214 58,178" fill="#7a5a3a"/>
+  <polygon points="198,158 128,194 128,214 198,178" fill="#5e432a"/>
+  <polygon points="128,122 198,158 128,194 58,158" fill="#5fae4e"/>
+  <!-- collina -->
+  <polygon points="150,140 182,156 150,172 132,160" fill="#4c9440"/>
+  <polygon points="150,140 182,156 166,150" fill="#7cc463"/>
+  <!-- campo -->
+  <polygon points="96,160 116,170 102,177 82,167" fill="#d9c25a"/>
+  <!-- albero low-poly -->
+  <rect x="104" y="140" width="5" height="14" fill="#5a3d22"/>
+  <polygon points="106,112 122,142 90,142" fill="#2f7d3a"/>
+  <polygon points="106,112 122,142 106,138" fill="#246330"/>
+  <!-- casa -->
+  <polygon points="140,168 152,174 152,186 140,180" fill="#e8dcc2"/>
+  <polygon points="152,174 164,168 164,180 152,186" fill="#c9b99a"/>
+  <polygon points="140,168 152,156 164,168 152,174" fill="#b4523a"/>
+  <!-- abitante -->
+  <circle cx="124" cy="172" r="3.5" fill="#ffe0b8"/>
+  <rect x="121.5" y="175" width="5" height="8" rx="2" fill="#d1495b"/>
+</svg>
