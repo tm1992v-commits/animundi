@@ -6,6 +6,10 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
 - Codice: lo scrive DeepSeek Flash con `98_STRUMENTI/deepseek/agente_animundi.py`; Opus scrive i compiti in `compiti/`,
   legge tutto il codice, esegue i test e decide. Skill `sviluppo-codice`.
 - Regola d'oro: `progetto/sim/` = solo regole e dati, nessun nodo; deve girare con `--headless`.
+- **Manutenzione facile (richiesta di Carmelo 11/12):** il gioco è fatto a BLOCCHI. Ogni sistema (persone, animali,
+  natura, villaggio, storia, poteri…) è un `SimSystem` nella sua cartella, con i suoi test; i blocchi non si chiamano
+  tra loro ma parlano solo con eventi e comandi. Numeri e regole (specie, mestieri, curve) in file di dati, non nel codice.
+  Un blocco si corregge o si sostituisce senza toccare gli altri.
 - Test: `godot --headless --path progetto -s res://tests/run_tests.gd` (uscita 0 = tutto ok).
 - Licenza **AGPL-3.0-or-later** (decisione di Carmelo 11/12, «evitare quanti più buchi possibili»; prima era GPL-3.0):
   `COPYING`, `COPYRIGHT.md`; riga SPDX in ogni file. Il codice resta libero anche se usato online. Si può vendere. Regole e algoritmi di altri: liberi da riusare riscritti. Codice o dati di terzi:
