@@ -1,38 +1,91 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- Animundi: icona disegnata a mano in SVG (nessun asset esterno). Isola isometrica low-poly sotto un sole. -->
-  <rect width="256" height="256" rx="48" fill="#16214a"/>
-  <circle cx="128" cy="70" r="110" fill="#24366e" fill-opacity="0.6"/>
-  <circle cx="128" cy="66" r="70" fill="#31488a" fill-opacity="0.5"/>
-  <!-- sole / occhio divino -->
-  <circle cx="128" cy="62" r="26" fill="#ffd36b"/>
-  <circle cx="128" cy="62" r="36" fill="none" stroke="#ffd36b" stroke-opacity="0.35" stroke-width="5"/>
-  <!-- raggi -->
-  <g stroke="#ffd36b" stroke-opacity="0.5" stroke-width="4" stroke-linecap="round">
-    <line x1="128" y1="14" x2="128" y2="22"/><line x1="80" y1="62" x2="88" y2="62"/><line x1="168" y1="62" x2="176" y2="62"/>
-    <line x1="94" y1="28" x2="100" y2="34"/><line x1="162" y1="28" x2="156" y2="34"/>
-  </g>
-  <!-- acqua (rombo largo) -->
-  <polygon points="128,112 230,165 128,218 26,165" fill="#2f7fc0"/>
-  <polygon points="26,165 128,218 128,230 26,177" fill="#1f5c93"/>
-  <polygon points="230,165 128,218 128,230 230,177" fill="#174a78"/>
-  <!-- isola: fianchi e cima -->
-  <polygon points="58,158 128,194 128,214 58,178" fill="#7a5a3a"/>
-  <polygon points="198,158 128,194 128,214 198,178" fill="#5e432a"/>
-  <polygon points="128,122 198,158 128,194 58,158" fill="#5fae4e"/>
-  <!-- collina -->
-  <polygon points="150,140 182,156 150,172 132,160" fill="#4c9440"/>
-  <polygon points="150,140 182,156 166,150" fill="#7cc463"/>
-  <!-- campo -->
-  <polygon points="96,160 116,170 102,177 82,167" fill="#d9c25a"/>
-  <!-- albero low-poly -->
-  <rect x="104" y="140" width="5" height="14" fill="#5a3d22"/>
-  <polygon points="106,112 122,142 90,142" fill="#2f7d3a"/>
-  <polygon points="106,112 122,142 106,138" fill="#246330"/>
-  <!-- casa -->
-  <polygon points="140,168 152,174 152,186 140,180" fill="#e8dcc2"/>
-  <polygon points="152,174 164,168 164,180 152,186" fill="#c9b99a"/>
-  <polygon points="140,168 152,156 164,168 152,174" fill="#b4523a"/>
-  <!-- abitante -->
-  <circle cx="124" cy="172" r="3.5" fill="#ffe0b8"/>
-  <rect x="121.5" y="175" width="5" height="8" rx="2" fill="#d1495b"/>
+<!-- Animundi: icona generata da esempi/genera_icona.py (nessun asset esterno). -->
+<rect width="256" height="256" rx="52" fill="#18223f"/>
+<circle cx="128" cy="44" r="27" fill="#2a3866"/>
+<circle cx="128" cy="44" r="16" fill="#ffd36b"/>
+<polygon points="8.0,140.8 128.0,200.8 128.0,216.8 8.0,156.8" fill="#285985"/>
+<polygon points="248.0,140.8 128.0,200.8 128.0,216.8 248.0,156.8" fill="#1f4668"/>
+<polygon points="128.0,80.8 248.0,140.8 128.0,200.8 8.0,140.8" fill="#3a80be"/>
+<line x1="124.0" y1="94.8" x2="132.0" y2="98.8" stroke="#8cc4ec" stroke-width="2"/>
+<line x1="210.0" y1="133.8" x2="218.0" y2="137.8" stroke="#8cc4ec" stroke-width="2"/>
+<line x1="46.0" y1="131.8" x2="54.0" y2="135.8" stroke="#8cc4ec" stroke-width="2"/>
+<line x1="126.0" y1="177.8" x2="134.0" y2="181.8" stroke="#8cc4ec" stroke-width="2"/>
+<line x1="174.0" y1="161.8" x2="182.0" y2="165.8" stroke="#8cc4ec" stroke-width="2"/>
+<polygon points="88.0,96.0 108.0,106.0 88.0,116.0 68.0,106.0" fill="#d9c98b"/>
+<polygon points="128.0,96.0 148.0,106.0 128.0,116.0 108.0,106.0" fill="#d5c588"/>
+<polygon points="168.0,96.0 188.0,106.0 168.0,116.0 148.0,106.0" fill="#e6d693"/>
+<polygon points="48.0,116.0 68.0,126.0 68.0,130.8 48.0,120.8" fill="#7f5f3e"/>
+<polygon points="68.0,106.0 88.0,116.0 68.0,126.0 48.0,116.0" fill="#e6d693"/>
+<polygon points="108.0,98.0 128.0,108.0 108.0,118.0 88.0,108.0" fill="#72b553"/>
+<polygon points="148.0,98.0 168.0,108.0 148.0,118.0 128.0,108.0" fill="#70b252"/>
+<polygon points="208.0,116.0 188.0,126.0 188.0,130.8 208.0,120.8" fill="#5d452d"/>
+<polygon points="188.0,106.0 208.0,116.0 188.0,126.0 168.0,116.0" fill="#d9c98b"/>
+<polygon points="68.0,118.0 88.0,128.0 88.0,136.0 68.0,126.0" fill="#7f5f3e"/>
+<polygon points="88.0,108.0 108.0,118.0 88.0,128.0 68.0,118.0" fill="#6dae50"/>
+<polygon points="108.0,110.0 128.0,120.0 128.0,128.0 108.0,118.0" fill="#7f5f3e"/>
+<polygon points="148.0,110.0 128.0,120.0 128.0,128.0 148.0,118.0" fill="#5d452d"/>
+<polygon points="128.0,100.0 148.0,110.0 128.0,120.0 108.0,110.0" fill="#488c3f"/>
+<polygon points="188.0,118.0 168.0,128.0 168.0,136.0 188.0,126.0" fill="#5d452d"/>
+<polygon points="168.0,108.0 188.0,118.0 168.0,128.0 148.0,118.0" fill="#74b955"/>
+<polygon points="48.0,136.0 68.0,146.0 68.0,150.8 48.0,140.8" fill="#7f5f3e"/>
+<polygon points="68.0,126.0 88.0,136.0 68.0,146.0 48.0,136.0" fill="#e6d693"/>
+<polygon points="108.0,118.0 128.0,128.0 108.0,138.0 88.0,128.0" fill="#72b553"/>
+<polygon points="148.0,118.0 168.0,128.0 148.0,138.0 128.0,128.0" fill="#70b252"/>
+<polygon points="208.0,136.0 188.0,146.0 188.0,150.8 208.0,140.8" fill="#5d452d"/>
+<polygon points="188.0,126.0 208.0,136.0 188.0,146.0 168.0,136.0" fill="#d9c98b"/>
+<polygon points="68.0,138.0 88.0,148.0 88.0,156.0 68.0,146.0" fill="#7f5f3e"/>
+<polygon points="88.0,128.0 108.0,138.0 88.0,148.0 68.0,138.0" fill="#6dae50"/>
+<polygon points="128.0,128.0 148.0,138.0 128.0,148.0 108.0,138.0" fill="#cfb658"/>
+<line x1="130.6" y1="131.7" x2="115.4" y2="139.3" stroke="#ac9849" stroke-width="1.5"/>
+<line x1="135.6" y1="134.2" x2="120.4" y2="141.8" stroke="#ac9849" stroke-width="1.5"/>
+<line x1="140.6" y1="136.7" x2="125.4" y2="144.3" stroke="#ac9849" stroke-width="1.5"/>
+<polygon points="188.0,138.0 168.0,148.0 168.0,156.0 188.0,146.0" fill="#5d452d"/>
+<polygon points="168.0,128.0 188.0,138.0 168.0,148.0 148.0,138.0" fill="#74b955"/>
+<polygon points="48.0,156.0 68.0,166.0 68.0,170.8 48.0,160.8" fill="#7f5f3e"/>
+<polygon points="68.0,146.0 88.0,156.0 68.0,166.0 48.0,156.0" fill="#e6d693"/>
+<polygon points="88.0,148.0 108.0,158.0 108.0,166.0 88.0,156.0" fill="#7f5f3e"/>
+<polygon points="128.0,148.0 108.0,158.0 108.0,166.0 128.0,156.0" fill="#5d452d"/>
+<polygon points="108.0,138.0 128.0,148.0 108.0,158.0 88.0,148.0" fill="#72b553"/>
+<polygon points="128.0,148.0 148.0,158.0 148.0,166.0 128.0,156.0" fill="#7f5f3e"/>
+<polygon points="168.0,148.0 148.0,158.0 148.0,166.0 168.0,156.0" fill="#5d452d"/>
+<polygon points="148.0,138.0 168.0,148.0 148.0,158.0 128.0,148.0" fill="#70b252"/>
+<polygon points="208.0,156.0 188.0,166.0 188.0,170.8 208.0,160.8" fill="#5d452d"/>
+<polygon points="188.0,146.0 208.0,156.0 188.0,166.0 168.0,156.0" fill="#d9c98b"/>
+<polygon points="68.0,166.0 88.0,176.0 88.0,180.8 68.0,170.8" fill="#7f5f3e"/>
+<polygon points="108.0,166.0 88.0,176.0 88.0,180.8 108.0,170.8" fill="#5d452d"/>
+<polygon points="88.0,156.0 108.0,166.0 88.0,176.0 68.0,166.0" fill="#d9c98b"/>
+<polygon points="108.0,166.0 128.0,176.0 128.0,180.8 108.0,170.8" fill="#7f5f3e"/>
+<polygon points="148.0,166.0 128.0,176.0 128.0,180.8 148.0,170.8" fill="#5d452d"/>
+<polygon points="128.0,156.0 148.0,166.0 128.0,176.0 108.0,166.0" fill="#d5c588"/>
+<polygon points="148.0,166.0 168.0,176.0 168.0,180.8 148.0,170.8" fill="#7f5f3e"/>
+<polygon points="188.0,166.0 168.0,176.0 168.0,180.8 188.0,170.8" fill="#5d452d"/>
+<polygon points="168.0,156.0 188.0,166.0 168.0,176.0 148.0,166.0" fill="#e6d693"/>
+<ellipse cx="141.2" cy="108.0" rx="9.2" ry="3.4" fill="#33632c"/>
+<rect x="130.3" y="98.8" width="3.4" height="9.2" fill="#5c4028"/>
+<polygon points="132.0,73.5 143.5,101.1 120.5,101.1" fill="#2e783a"/>
+<polygon points="132.0,73.5 143.5,101.1 134.3,98.8" fill="#225a2b"/>
+<ellipse cx="121.2" cy="111.0" rx="7.2" ry="2.7" fill="#33632c"/>
+<rect x="112.7" y="103.8" width="2.7" height="7.2" fill="#5c4028"/>
+<polygon points="114.0,84.0 123.0,105.6 105.0,105.6" fill="#408e3c"/>
+<polygon points="114.0,84.0 123.0,105.6 115.8,103.8" fill="#306a2d"/>
+<ellipse cx="94.4" cy="116.0" rx="6.4" ry="2.4" fill="#33632c"/>
+<rect x="86.8" y="109.6" width="2.4" height="6.4" fill="#5c4028"/>
+<polygon points="88.0,92.0 96.0,111.2 80.0,111.2" fill="#2e783a"/>
+<polygon points="88.0,92.0 96.0,111.2 89.6,109.6" fill="#225a2b"/>
+<polygon points="168.1,121.0 191.2,118.9 195.4,125.2 172.3,127.3" fill="#4c7937"/>
+<polygon points="153.4,114.7 166.0,121.0 166.0,106.3 153.4,100.0" fill="#e8dcc2"/>
+<polygon points="166.0,121.0 178.6,114.7 178.6,100.0 166.0,106.3" fill="#c4b698"/>
+<polygon points="152.3,101.0 166.0,87.4 166.0,107.3" fill="#ba563e"/>
+<polygon points="166.0,87.4 179.7,101.0 166.0,107.3" fill="#96402e"/>
+<rect x="170.2" y="110.5" width="3.2" height="6.3" fill="#ffd678"/>
+<ellipse cx="131.0" cy="128.0" rx="4" ry="1.5" fill="#3c6432"/>
+<rect x="125.5" y="119.0" width="5" height="9" rx="2" fill="#d1495b"/>
+<circle cx="128.0" cy="116.5" r="2.6" fill="#ffe0b8"/>
+<ellipse cx="167.0" cy="138.0" rx="4" ry="1.5" fill="#3c6432"/>
+<rect x="161.5" y="129.0" width="5" height="9" rx="2" fill="#4070c8"/>
+<circle cx="164.0" cy="126.5" r="2.6" fill="#ffe0b8"/>
+<ellipse cx="134.0" cy="154.0" rx="6.0" ry="2.2" fill="#33632c"/>
+<rect x="126.9" y="148.0" width="2.2" height="6.0" fill="#5c4028"/>
+<polygon points="128.0,131.5 135.5,149.5 120.5,149.5" fill="#408e3c"/>
+<polygon points="128.0,131.5 135.5,149.5 129.5,148.0" fill="#306a2d"/>
 </svg>

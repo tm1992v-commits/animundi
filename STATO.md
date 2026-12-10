@@ -4,6 +4,7 @@
 ## Fatto
 - 10/12: analisi fase 1 (`ANALISI_FASE_1.md`), nome Animundi, icona `progetto/icon.svg` (disegnata da Claude in SVG),
   progetto Godot 4.7.2 vuoto con renderer Compatibility.
+- 11/12: icona rifatta nello stile dell'esempio (Carmelo: «bellissimo»), generata da `esempi/genera_icona.py`.
 
 - 11/12: compito 1 (DeepSeek, rivisto da Opus): nucleo `sim/` (orologio, seme a flussi, coda comandi, eventi,
   World con salva/riprendi) + esecutore di test nostro: **30/30 test passano** (rilanciati da Opus).
