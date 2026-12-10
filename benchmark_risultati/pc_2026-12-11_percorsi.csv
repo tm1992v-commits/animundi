@@ -1,0 +1,7 @@
+# Animundi - banco di prova prestazioni
+# cpu: Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz
+# cpu_count: 8
+# godot: 4.7.2-stable (official) (build ed1daf0bf001b61586d9930840f2f1394092c079)
+# os: Linux
+paths,ms_total,ms_per_path,found
+1000,293.340,0.2933,994

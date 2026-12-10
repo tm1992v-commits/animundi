@@ -12,7 +12,10 @@
 
 - 11/12: licenza AGPL-3.0-or-later (testo ufficiale da gnu.org, sha256 0d96a4ff…abcb0).
 
+- 11/12: compito 2 (DeepSeek, rivisto da Opus): banco di prova headless. Test 41/41. Risultati in
+  `benchmark_risultati/LEGGIMI.md`: 1.000 abitanti a 330x, 5.000 a 66x, 20.000 a 17x (carico sintetico).
+
 ## PROSSIMA SESSIONE
 - Quando c'è l'interfaccia: voce «Codice sorgente» nel menu (AGPL, sezione 13).
-- Compito 2: benchmark headless (ms per tick, RAM) con CSV; poi terreno a chunk.
+- Compito 3: terreno a chunk + grafica isometrica + scena da aprire in Godot (primo test per Carmelo).
 - Da sapere: un Godot di prova appeso (PID 6659, dal 10/12 23:57) non è stato chiuso: chiuderlo con ok.
