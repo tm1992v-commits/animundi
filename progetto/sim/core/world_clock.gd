@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 class_name WorldClock
 extends RefCounted
 ## Orologio del mondo: il tempo avanza solo a tick e tutte le grandezze

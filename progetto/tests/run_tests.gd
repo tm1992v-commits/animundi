@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 extends SceneTree
 ## Esecutore dei test: `nice $GODOT --headless --path . -s res://tests/run_tests.gd`.
 ## Trova i file res://tests/test_*.gd, esegue i metodi test_* e stampa un

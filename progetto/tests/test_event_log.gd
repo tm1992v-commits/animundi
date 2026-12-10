@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 extends TestCase
 
 func test_add_and_get_event() -> void:

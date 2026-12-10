@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 extends TestCase
 
 func test_arrival_order_and_progressive_ids() -> void:

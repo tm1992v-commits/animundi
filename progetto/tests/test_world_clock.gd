@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 extends TestCase
 
 const ONE_DAY: int = 144

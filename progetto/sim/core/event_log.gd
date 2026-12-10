@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 class_name EventLog
 extends RefCounted
 ## Registro cronologico degli eventi del mondo.

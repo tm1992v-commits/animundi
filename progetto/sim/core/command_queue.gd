@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 class_name CommandQueue
 extends RefCounted
 ## Coda dei comandi esterni (giocatore, interfaccia, test).

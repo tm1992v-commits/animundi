@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 class_name SimSystem
 extends RefCounted
 ## Base dei sistemi di simulazione.

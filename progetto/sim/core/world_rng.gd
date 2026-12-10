@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 class_name WorldRng
 extends RefCounted
 ## Generatore di numeri casuali del mondo.
