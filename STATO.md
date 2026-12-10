@@ -16,6 +16,7 @@
   `benchmark_risultati/LEGGIMI.md`: 1.000 abitanti a 330x, 5.000 a 66x, 20.000 a 17x (carico sintetico).
 
 ## PROSSIMA SESSIONE
+- Compito 3c: tocco (un dito sposta, due dita zoom, tocco seleziona) e interfaccia adattabile 480×320 → 1920×1080.
 - Quando c'è l'interfaccia: voce «Codice sorgente» nel menu (AGPL, sezione 13).
 - Compito 3: terreno a chunk + grafica isometrica + scena da aprire in Godot (primo test per Carmelo).
 - Da sapere: un Godot di prova appeso (PID 6659, dal 10/12 23:57) non è stato chiuso: chiuderlo con ok.
