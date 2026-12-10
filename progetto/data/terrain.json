@@ -1,0 +1,24 @@
+{
+  "size": 128,
+  "chunk_size": 32,
+  "max_height": 9,
+  "sea_level": 0,
+  "edge_water_band": 1,
+  "island_edge_strength": 0.70,
+  "height_bias": 0.22,
+  "height_contrast": 1.4,
+  "noise": {
+    "large_scale": 26.0,
+    "large_weight": 0.65,
+    "small_scale": 11.0,
+    "small_weight": 0.35,
+    "moisture_scale": 18.0
+  },
+  "biome_thresholds": {
+    "sand_above_sea": 1,
+    "hill": 5,
+    "rock": 7,
+    "snow": 8
+  },
+  "forest_moisture": 130
+}
