@@ -450,6 +450,12 @@ func person_at(x: int, y: int) -> int:
 func nearest_person(x: int, y: int, radius: int) -> int:
 	return population.nearest_person(x, y, radius)
 
+## Id delle persone VIVE entro `radius` caselle da (x, y), in ordine crescente
+## di id. La distanza è quella di `nearest_person` (Manhattan), quindi chi sta
+## sulla casella stessa è sempre compreso. Raggio negativo: nessuno.
+func people_within(x: int, y: int, radius: int) -> PackedInt32Array:
+	return population.people_within(x, y, radius)
+
 ## Le case con i loro abitanti vivi: indice, posizione e id degli abitanti.
 func houses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []

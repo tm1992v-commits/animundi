@@ -1,5 +1,5 @@
 # Stato di Animundi
-*Aggiornato: 11/12/2026 notte*
+*Aggiornato: 11/12/2026 mattina*
 
 ## Fatto
 - 10/12: analisi fase 1 (`ANALISI_FASE_1.md`), nome Animundi, icona `progetto/icon.svg` (disegnata da Claude in SVG),
@@ -28,10 +28,15 @@
 - 11/12 notte: analisi grafica (`ANALISI_GRAFICA.md`) + prototipo sprite approvato: fabbrica Blender
   (`strumenti/fabbrica_sprite/`), pecora CC0 Quaternius, 300 pecore = ~1 ms per fotogramma (`progetto/prototipi/sprite/RISULTATI.md`).
 
+- 11/12 mattina: compito 5a (DeepSeek Flash, rivisto da Opus): blocco `sim/belief/` — chi è entro 6 caselle da
+  un miracolo se lo ricorda (dono/punizione dai dati `data/belief.json`), `EventLog.since_id`, `LifeSystem.people_within`.
+  **198/198 test**; prova di Opus: guarigione nel villaggio con 3 semi → 24 testimoni, stessa storia ripetendo.
+
 ## PROSSIMA SESSIONE
-- **11/12 mattina:** Carmelo ha scelto le idee 3 (miracoli ricordati) e 1 (terre sconosciute). Piano in
-  `ANALISI_MIRACOLI_E_TERRE.md` (passi 5a-5d, 6a-6c): **aspetta l'ok per il codice**. Attenzione: la ricarica
-  DeepSeek di Carmelo viene rifiutata (11/12): senza credito il codice non si può delegare.
+- **Miracoli ricordati:** 5a fatto (11/12, ok di Carmelo, DeepSeek con credito). Prossimo: **5b** fede, paura,
+  racconti, oblio (piano in `ANALISI_MIRACOLI_E_TERRE.md`). Note per il 5b: la tabella dei testimoni cresce senza
+  limite (potarla con l'oblio); il luogo del miracolo si legge al tick del blocco (la persona può essersi mossa di 1
+  casella); `miracle_witnessed` non è ancora in Cronaca (5d).
 - **Partita di prova di Carmelo**: ▶️ in Godot. La camera parte sul villaggio; toccare/cliccare una persona apre la
   scheda; «Cronaca», «Libro degli interventi», «Isola intera»; Italiano/English in alto a destra.
 - Prestazioni: a 1000x il cambio di stagione dava 42 fotogrammi lenti in 20 s (ogni chunk ~17-20 ms): compito 4d in

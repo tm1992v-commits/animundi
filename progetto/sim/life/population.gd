@@ -278,6 +278,20 @@ func nearest_person(x: int, y: int, radius: int) -> int:
 			best_distance = distance
 	return best
 
+## Id delle persone VIVE entro `radius` caselle da (x, y) (distanza di
+## Manhattan, la stessa di nearest_person), in ordine crescente di id. Raggio
+## negativo: nessuno. Chi sta sulla casella stessa (distanza 0) c'è sempre.
+func people_within(x: int, y: int, radius: int) -> PackedInt32Array:
+	var ids: PackedInt32Array = PackedInt32Array()
+	if radius < 0:
+		return ids
+	for id: int in range(count()):
+		if alive[id] == 0:
+			continue
+		if absi(pos_x[id] - x) + absi(pos_y[id] - y) <= radius:
+			ids.append(id)
+	return ids
+
 ## Stato completo delle persone; è anche il formato di salvataggio.
 func to_dict() -> Dictionary:
 	return {

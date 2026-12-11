@@ -499,6 +499,59 @@ func test_houses_and_people_lookup() -> void:
 	assert_eq(life.person_info(-1), {}, "un id che non esiste non ha scheda")
 	assert_eq(life.person_info(9999), {}, "nemmeno un id oltre la fine")
 
+## Persone vive entro un raggio, in ordine di id: è la funzione con cui il blocco
+## delle credenze trova i testimoni di un miracolo.
+func test_people_within_radius_in_id_order() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	assert_true(ids.size() >= 4, "servono almeno quattro persone vive")
+	if ids.size() < 4:
+		return
+	# Tutti fuori scena, poi quattro posizioni scelte a mano: nessuno che passi di
+	# lì per caso può entrare nel raggio di prova.
+	for id: int in ids:
+		life.population.pos_x[id] = 5000
+		life.population.pos_y[id] = 5000
+		life.population.target_x[id] = -1
+		life.population.target_y[id] = -1
+	var center: Vector2i = life.village.plaza
+	life.population.pos_x[ids[0]] = center.x
+	life.population.pos_y[ids[0]] = center.y
+	life.population.pos_x[ids[1]] = center.x + 3
+	life.population.pos_y[ids[1]] = center.y
+	life.population.pos_x[ids[2]] = center.x
+	life.population.pos_y[ids[2]] = center.y - 4
+	life.population.pos_x[ids[3]] = center.x + 6
+	life.population.pos_y[ids[3]] = center.y
+	assert_eq(life.people_within(center.x, center.y, 0), PackedInt32Array([ids[0]]),
+			"raggio zero: solo chi sta sulla casella")
+	assert_eq(life.people_within(center.x, center.y, 2), PackedInt32Array([ids[0]]),
+			"raggio 2: la persona a tre caselle resta fuori")
+	assert_eq(life.people_within(center.x, center.y, 3),
+			PackedInt32Array([ids[0], ids[1]]), "raggio 3: entra quella a tre caselle")
+	assert_eq(life.people_within(center.x, center.y, 4),
+			PackedInt32Array([ids[0], ids[1], ids[2]]), "raggio 4: anche quella in alto")
+	assert_eq(life.people_within(center.x, center.y, 5).size(), 3,
+			"raggio 5: la persona a sei caselle è ancora fuori")
+	assert_eq(life.people_within(center.x + 6, center.y, 6),
+			PackedInt32Array([ids[0], ids[1], ids[3]]),
+			"da un'altra casella cambia il gruppo, sempre in ordine di id")
+	assert_eq(life.nearest_person(center.x, center.y, 6), ids[0],
+			"la più vicina è la prima dell'elenco")
+	assert_true(life.people_within(center.x, center.y, -1).is_empty(),
+			"raggio negativo: nessuno")
+	assert_true(life.people_within(-100, -100, 3).is_empty(), "lontano da tutti: nessuno")
+	# I morti non sono persone presenti.
+	life.population.set_dead(ids[3], 0, LifePopulation.CAUSE_OLD_AGE)
+	assert_eq(life.people_within(center.x, center.y, 6),
+			PackedInt32Array([ids[0], ids[1], ids[2]]), "un morto esce dall'elenco")
+	# Gli altri venti, tutti fuori scena, si trovano solo dal loro angolo.
+	var crowd: PackedInt32Array = life.people_within(5000, 5000, 0)
+	assert_eq(crowd.size(), ids.size() - 4, "fuori scena ci sono tutti gli altri")
+	for index: int in range(1, crowd.size()):
+		assert_true(crowd[index - 1] < crowd[index], "l'elenco è in ordine crescente di id")
+
 func test_close_relations() -> void:
 	var population: LifePopulation = LifePopulation.new()
 	var grandpa: int = population.add_person("A", "S", LifePopulation.SEX_MALE, 0, -1, -1, 0, 0, 0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5)

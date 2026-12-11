@@ -1,0 +1,10 @@
+{
+	"witness_radius": 6,
+	"initial_strength": 1.0,
+	"max_memories_per_person": 8,
+	"event_kinds": {
+		"divine_heal": "gift",
+		"divine_harm": "punishment",
+		"divine_kill": "punishment"
+	}
+}

@@ -58,6 +58,25 @@ func since_tick(tick: int) -> Array[Dictionary]:
 			result.append(event.duplicate(true))
 	return result
 
+## Ultimo id assegnato, 0 se il registro è vuoto. Serve a chi legge il registro
+## a ogni tick e vuole solo gli eventi nuovi (vedi `since_id`).
+func last_id() -> int:
+	return _next_id - 1
+
+## Eventi con id maggiore di `last_id_seen`, in ordine di registrazione (copie
+## staccate). Gli id sono consecutivi, quindi il costo è proporzionale ai soli
+## eventi nuovi e non a tutto il registro: è questa la lettura da fare a ogni
+## tick. Con 0 (o meno) si riparte dal principio.
+func since_id(last_id_seen: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var first: int = maxi(last_id_seen + 1, 1)
+	for id: int in range(first, _next_id):
+		if not _by_id.has(id):
+			continue
+		var event: Dictionary = _by_id[id]
+		result.append(event.duplicate(true))
+	return result
+
 func to_dict() -> Dictionary:
 	return {"next_id": _next_id, "events": _events.duplicate(true)}
 

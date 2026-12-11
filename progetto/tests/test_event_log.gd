@@ -67,3 +67,51 @@ func test_round_trip() -> void:
 	var next_id: int = restored.add(8, "d", -1, {})
 	assert_eq(next_id, 4, "gli id proseguono dopo il ripristino")
 	assert_eq(restored.by_subject(-1).size(), 1, "indice del soggetto aggiornato dopo il ripristino")
+
+func test_since_id_reads_only_new_events() -> void:
+	var log: EventLog = EventLog.new()
+	assert_eq(log.last_id(), 0, "registro vuoto: nessun id")
+	assert_true(log.since_id(0).is_empty(), "registro vuoto: nessun evento nuovo")
+	var first: int = log.add(0, "a", 1, {"x": 1})
+	log.add(1, "b", 2, {})
+	var third: int = log.add(2, "c", 3, {"x": 3})
+	assert_eq(log.last_id(), third, "l'ultimo id è quello dell'ultimo evento")
+	assert_eq(log.since_id(0).size(), 3, "dal principio ci sono tutti gli eventi")
+	var fresh: Array[Dictionary] = log.since_id(first)
+	assert_eq(fresh.size(), 2, "dopo il primo restano due eventi nuovi")
+	assert_eq(int(fresh[0]["id"]), first + 1, "il primo nuovo è l'id consecutivo")
+	assert_eq(int(fresh[1]["id"]), third, "l'ultimo nuovo è l'ultimo evento")
+	assert_eq(str(fresh[1]["type"]), "c", "gli eventi nuovi arrivano in ordine")
+	assert_true(log.since_id(third).is_empty(), "dopo l'ultimo non c'è niente")
+	assert_true(log.since_id(third + 10).is_empty(), "un id oltre la fine non rompe")
+	assert_eq(log.since_id(-5).size(), 3, "un id negativo vale come «dal principio»")
+	fresh[0]["data"]["x"] = 99
+	assert_eq(log.get_event(first + 1)["data"], {},
+			"gli eventi nuovi sono copie: leggerli non altera il registro")
+
+func test_since_id_after_round_trip() -> void:
+	var log: EventLog = EventLog.new()
+	log.add(0, "a", 1, {})
+	var second: int = log.add(5, "b", 2, {"v": 2})
+	var restored: EventLog = EventLog.new()
+	restored.from_dict(log.to_dict())
+	assert_eq(restored.last_id(), second, "l'ultimo id sopravvive al salvataggio")
+	assert_eq(restored.since_id(0).size(), 2, "anche gli eventi, dopo il ripristino")
+	assert_true(restored.since_id(second).is_empty(), "dopo il ripristino non ci sono eventi nuovi")
+	restored.add(6, "c", 3, {})
+	var fresh: Array[Dictionary] = restored.since_id(second)
+	assert_eq(fresh.size(), 1, "gli eventi aggiunti dopo il ripristino sono nuovi")
+	assert_eq(int(fresh[0]["id"]), second + 1, "e hanno l'id consecutivo")
+	assert_eq(int(fresh[0]["tick"]), 6, "col tick giusto")
+	# Un registro salvato con un buco non deve far saltare la lettura.
+	var holed: EventLog = EventLog.new()
+	holed.from_dict({
+		"next_id": 5,
+		"events": [
+			{"id": 1, "tick": 0, "type": "a", "subject": 1, "data": {}},
+			{"id": 3, "tick": 1, "type": "c", "subject": 1, "data": {}},
+		],
+	})
+	var holed_fresh: Array[Dictionary] = holed.since_id(0)
+	assert_eq(holed_fresh.size(), 2, "i due eventi che ci sono si leggono lo stesso")
+	assert_eq(int(holed_fresh[1]["id"]), 3, "nell'ordine giusto")
