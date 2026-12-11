@@ -44,9 +44,23 @@
   evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
-- **Grafica (decisione di Carmelo 11/12):** case Kenney (Fantasy Town Kit) a **scala 0,6**; alberi: restano i nostri;
-  prova 7a fatta (`docs/prototipi/kenney_*`). Prossimo: 7b = pareti più chiare, persone più leggibili, poi case Kenney
-  nel gioco vero (al posto delle case disegnate), con ordine di profondità giusto.
+- **RIPARTIRE DA QUI (11/12 pomeriggio):** compito **7b** pronto da lanciare con DeepSeek Flash:
+  `compiti/compito_07b_case_kenney_nel_gioco.md` (pareti più chiare, case Kenney nel gioco vero a scala 0,6, foto).
+  Carmelo deve solo dire «vai col 7b». Lancio: `98_STRUMENTI/deepseek/agente_animundi.py nuovo compito07b_case
+  --compito ../../03_VIDEOGIOCHI_E_APP/God_Simulator/compiti/compito_07b_case_kenney_nel_gioco.md --passi 110`
+  (l'agente ora può scrivere anche in `strumenti/`).
+- **Grafica (decisioni di Carmelo 11/12):** case Kenney (Fantasy Town Kit) a **scala 0,6**; alberi: restano i nostri;
+  persone Kenney: da decidere dopo una foto più grande/chiara. Materiale pronto con licenza commerciale prima di
+  disegnare cose nostre; chi vuole migliora la grafica (rifà i modelli in `sorgenti/` o cambia `stile_animundi.py`).
+- **Prova 7a fatta (11/12):** fabbrica estesa (`stile_animundi.py`, `rendi_oggetto.py`, `componi_casa.py`, `--colori`
+  material/srgb/texture), 2 case, 3 alberi, uomo e donna (Mini Characters: 32 animazioni, usate idle/walk), foto in
+  `docs/prototipi/kenney_*`. Pecora identica (md5), 245/245 test. GitHub fino a e5e0ae8.
+- **Pacchetti scaricati (CC0, in COPYRIGHT.md):** Fantasy Town Kit, Nature Kit, Mini Characters in
+  `strumenti/fabbrica_sprite/sorgenti/kenney/` (zip su GitHub, cartelle estratte ignorate da git: si rifanno con unzip).
+  Download: il browser integrato dà il link firmato (`read_network_requests` su `kenney.nl/download/`), poi curl.
+- **Da fare dopo:** suoni e musica (Kenney Audio, Freesound solo CC0, OpenGameArt controllato uno per uno);
+  `CONTRIBUTING.md` IT/EN (regola: solo licenze che permettono l'uso commerciale, riga in `COPYRIGHT.md`); issue facili;
+  GIF nel README. Conversione a C#/Unity: non ora (Carmelo 11/12).
 - **Difetto poteri (Carmelo 11/12) CORRETTO (compito 5e):** i pulsanti stavano in fondo alla scheda, tagliati dallo
   scorrimento → ora sotto le barre, scheda aggiornata senza ricostruire i pulsanti; scritta in basso («Hai ferito…
   salute 100 % → 65 %»), effetti grandi in pixel di schermo, un tick solo se in pausa. Prova con clic vero:
