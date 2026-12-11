@@ -1,5 +1,13 @@
 # Compito 4c – Vedere e seguire le persone, primi poteri, due lingue, stagioni senza scatti
 
+## Divisione in due parti (direttore)
+- **PARTE 1 (questa sessione)**: punti 1 (disegno: case, piazza, magazzino, piante nello stile approvato, persone), 2
+  (stagioni senza scatti, O1) e 5 solo per `--days=N` e `--select=nearest` (senza scheda: basta evidenziare la persona).
+  Test della parte 1 in `tests/test_people_render.gd`. **Codice entro il passo 25, rapporto entro il passo 110.**
+- **PARTE 2 (sessione «segue»)**: punti 3, 4, il resto del 5 e il 6.
+Nota: le API di `LifeSystem` sono `alive_ids, alive_count, person_info, person_at, nearest_person, houses,
+village_info, stats`; la natura ha `plant_count, plant_position, plant_food` (tabella) e `max_food`.
+
 ## Obiettivo
 Domattina Carmelo fa la prima partita di prova: deve **vedere** il villaggio vivere, toccare una persona e leggerne
 la vita, seguirla, usare i primi poteri divini e leggere la cronaca e il Libro degli interventi. In italiano o inglese.
