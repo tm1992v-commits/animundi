@@ -183,6 +183,7 @@ func test_walkable_rule() -> void:
 	assert_true(grass.x >= 0, "la mappa ha prato")
 	assert_false(life._walkable(water.x, water.y), "l'acqua non si calpesta")
 	assert_true(life._walkable(grass.x, grass.y), "il prato si calpesta")
+	assert_eq(life._search_food_from(-50, -50, -1), -1, "fuori mappa non si cerca cibo")
 	assert_false(life._walkable(-1, 0), "fuori mappa non si cammina")
 	assert_false(life._walkable(map.size, 0), "nemmeno oltre il bordo")
 

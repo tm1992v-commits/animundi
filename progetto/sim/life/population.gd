@@ -71,6 +71,12 @@ var pregnancy_due: PackedInt32Array = PackedInt32Array()
 ## una scorciatoia per non cercare ogni ora, quindi fanno parte dello stato.
 var food_spot: PackedInt32Array = PackedInt32Array()
 var food_spot_day: PackedInt32Array = PackedInt32Array()
+## Raggio di ricerca del cibo ridotto per oggi dopo un passo bloccato: -1 vuol
+## dire «nessun limite oltre a quello dei dati».
+var food_reach: PackedInt32Array = PackedInt32Array()
+## Direzione di costeggiamento dell'ostacolo: 0 nessuna, 1 est, -1 ovest,
+## 2 sud, -2 nord. Si azzera da sola quando il passo diretto torna libero.
+var detour: PackedInt32Array = PackedInt32Array()
 
 ## Salute con cui nasce una persona nuova (dal JSON della vita).
 var start_health: float = 1.0
@@ -113,6 +119,8 @@ func add_person(p_first_name: String, p_surname: String, p_sex: int, p_birth_tic
 	pregnancy_due.append(-1)
 	food_spot.append(-1)
 	food_spot_day.append(-1)
+	food_reach.append(-1)
+	detour.append(0)
 	return id
 
 ## Vero se l'id esiste ed è di una persona viva.
@@ -172,6 +180,8 @@ func set_dead(id: int, tick: int, cause: int) -> int:
 	pregnancy_due[id] = -1
 	food_spot[id] = -1
 	food_spot_day[id] = -1
+	food_reach[id] = -1
+	detour[id] = 0
 	partner[id] = -1
 	if freed_partner >= 0:
 		partner[freed_partner] = -1
@@ -290,6 +300,8 @@ func to_dict() -> Dictionary:
 		"pregnancy_due": pregnancy_due.duplicate(),
 		"food_spot": food_spot.duplicate(),
 		"food_spot_day": food_spot_day.duplicate(),
+		"food_reach": food_reach.duplicate(),
+		"detour": detour.duplicate(),
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -320,6 +332,8 @@ func from_dict(d: Dictionary) -> void:
 	pregnancy_due = _int_table(d.get("pregnancy_due", null))
 	food_spot = _int_table(d.get("food_spot", null))
 	food_spot_day = _int_table(d.get("food_spot_day", null))
+	food_reach = _int_table(d.get("food_reach", null))
+	detour = _int_table(d.get("detour", null))
 
 ## Tabella PackedInt32Array salvata; accetta anche un Array semplice e, se il
 ## valore manca o è del tipo sbagliato, restituisce una tabella vuota.

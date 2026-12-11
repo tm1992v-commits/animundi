@@ -75,7 +75,7 @@ const DEFAULT_PARAMS: Dictionary = {
 		"secure_days": 80,
 		"search_near_radius": 6,
 		"search_far_radius": 12,
-		"max_walk_steps": 18,
+		"max_walk_steps": 40,
 		"food_block_size": 4,
 	},
 	"health": {
@@ -580,6 +580,7 @@ func _tick_people(world: World, tick_now: int, hour: int, night: bool,
 			if pos_x_value == target_x_value and pos_y_value == target_y_value:
 				_act(id, hour)
 			elif not _take_step(id, target_x_value, target_y_value):
+				_note_blocked(id, target_x_value, target_y_value)
 				_clear_goal(id)
 		if (id + tick_now) % period == 0:
 			_decide(id, tick_now, hour, night, stream)
@@ -818,22 +819,37 @@ func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 			population.food_spot[id] = shared
 			population.food_spot_day[id] = day
 			return shared
-	var plant: int = _search_food_from(x, y)
+	var plant: int = _search_food_from(x, y, int(population.food_reach[id]))
 	_food_cache[key] = plant
 	population.food_spot[id] = plant
 	population.food_spot_day[id] = day
 	return plant
+
+## La strada è chiusa dall'acqua: si rinuncia all'obiettivo e, se era una
+## pianta, per il resto della giornata si cercherà solo più vicino. Senza
+## questo, chi non riesce ad arrivare a una pianta la sceglierebbe di nuovo a
+## ogni decisione e resterebbe fermo finché non muore di fame.
+func _note_blocked(id: int, target_x_value: int, target_y_value: int) -> void:
+	var pop: LifePopulation = population
+	pop.food_spot[id] = -1
+	pop.food_spot_day[id] = -1
+	var distance: int = absi(int(pop.pos_x[id]) - target_x_value) \
+			+ absi(int(pop.pos_y[id]) - target_y_value)
+	pop.food_reach[id] = maxi(0, distance - 1)
 
 ## La pianta con cibo più vicina che la persona può davvero raggiungere: si parte
 ## dalla ricerca della natura e, se la pianta trovata è oltre un braccio d'acqua
 ## (un'altra isola di terra), si ripete con un raggio più corto finché non se ne
 ## trova una sulla propria isola. Senza questo, chi è su una riva punterebbe per
 ## sempre una pianta irraggiungibile e morirebbe di fame.
-func _search_food_from(x: int, y: int) -> int:
+func _search_food_from(x: int, y: int, limit: int) -> int:
 	if _nature == null:
 		return -1
+	var max_radius: int = _search_far if limit < 0 else mini(_search_far, limit)
+	if max_radius < 0:
+		return -1
 	var my_component: int = _component_at(x, y)
-	var radius: int = _search_near
+	var radius: int = mini(_search_near, max_radius)
 	var searched_far: bool = false
 	while radius >= 0:
 		var plant: int = _nature.find_nearest_food(x, y, radius)
@@ -846,10 +862,10 @@ func _search_food_from(x: int, y: int) -> int:
 			# altrove (oltre l'acqua o troppo lontano): si riprova escludendola
 			radius = absi(position.x - x) + absi(position.y - y) - 1
 			continue
-		if searched_far:
+		if searched_far or radius >= max_radius:
 			return -1
 		searched_far = true
-		radius = _search_far
+		radius = max_radius
 	return -1
 
 func _set_goal(id: int, action_id: int, x: int, y: int) -> void:
@@ -873,20 +889,70 @@ func _walkable(x: int, y: int) -> bool:
 	return _safe[cell] != 0
 
 ## UN passo di una casella verso l'obiettivo: prima l'asse x, poi l'asse y. Se
-## l'acqua chiude tutti e due la persona rinuncia (il chiamante chiude
-## l'obiettivo e alla prossima decisione ne sceglie un altro). Vero se si è
-## mossa davvero.
+## l'acqua chiude il passo diretto, la persona costeggia l'ostacolo tenendo la
+## stessa direzione finché non ritrova il passo diretto libero: senza questo chi
+## ha un lago davanti resta fermo per sempre. Se anche il costeggiamento è
+## chiuso, rinuncia (il chiamante chiude l'obiettivo). Vero se si è mossa.
 func _take_step(id: int, target_x_value: int, target_y_value: int) -> bool:
 	var pop: LifePopulation = population
 	var x: int = int(pop.pos_x[id])
 	var y: int = int(pop.pos_y[id])
+	var detour: int = int(pop.detour[id])
+	if detour != 0:
+		var next: Vector2i = _neighbour(x, y, detour)
+		if next.x >= 0:
+			pop.pos_x[id] = next.x
+			pop.pos_y[id] = next.y
+			return true
+		pop.detour[id] = 0
 	if x != target_x_value and _walkable(x + (1 if target_x_value > x else -1), y):
 		pop.pos_x[id] = x + (1 if target_x_value > x else -1)
+		pop.detour[id] = 0
 		return true
 	if y != target_y_value and _walkable(x, y + (1 if target_y_value > y else -1)):
 		pop.pos_y[id] = y + (1 if target_y_value > y else -1)
+		pop.detour[id] = 0
 		return true
+	# Passo diretto chiuso: si costeggia. Si prova prima l'asse che non era in
+	# gioco, poi l'altro, sempre nello stesso ordine (deterministico).
+	var order: Array[int] = []
+	if x != target_x_value:
+		order.append(2)
+		order.append(-2)
+		order.append(1)
+		order.append(-1)
+	else:
+		order.append(1)
+		order.append(-1)
+		order.append(2)
+		order.append(-2)
+	for direction: int in order:
+		var sideways: Vector2i = _neighbour(x, y, direction)
+		if sideways.x >= 0:
+			pop.detour[id] = direction
+			pop.pos_x[id] = sideways.x
+			pop.pos_y[id] = sideways.y
+			return true
 	return false
+
+## Casella vicina nella direzione indicata (1 est, -1 ovest, 2 sud, -2 nord);
+## (-1, -1) se è fuori mappa, acqua o lingua di terra stretta.
+func _neighbour(x: int, y: int, direction: int) -> Vector2i:
+	var next_x: int = x
+	var next_y: int = y
+	if direction == 1:
+		next_x += 1
+	elif direction == -1:
+		next_x -= 1
+	elif direction == 2:
+		next_y += 1
+	elif direction == -2:
+		next_y -= 1
+	else:
+		return Vector2i(-1, -1)
+	if not _walkable(next_x, next_y):
+		return Vector2i(-1, -1)
+	return Vector2i(next_x, next_y)
 
 ## Vero se da (x, y) esiste almeno un passo verso (target_x, target_y) con la
 ## stessa regola del movimento: prima l'asse x, poi l'asse y.
@@ -915,6 +981,9 @@ func _daily(world: World, tick_now: int) -> void:
 	_daily_births(world, tick_now, stream)
 	_daily_construction(world, tick_now)
 	_daily_couples(world, tick_now, stream)
+	for id: int in range(population.count()):
+		if population.alive[id] != 0:
+			population.food_reach[id] = -1
 	_scarcity = _compute_scarcity()
 
 ## Vecchiaia e malattia: una volta al giorno, una probabilità per fascia d'età.
