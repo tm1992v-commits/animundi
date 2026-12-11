@@ -90,7 +90,7 @@ Design documents (Italian): `ANALISI_FASE_1.md`, `ANALISI_AI.md`, `ANALISI_GRAFI
   (today: Quaternius CC0 farm animals, used only by the sprite prototype).
 
 ## Contributing
-Issues and pull requests are welcome. Keep the simulation independent from rendering, add tests, put tunable numbers
+Issues and pull requests are welcome – please read **[CONTRIBUTING.md](CONTRIBUTING.md)** (English and Italian). Keep the simulation independent from rendering, add tests, put tunable numbers
 in `progetto/data/`, add both Italian and English for new texts (`progetto/i18n/strings.csv`). By contributing you
 agree that your contribution is licensed under AGPL-3.0-or-later.
 
@@ -115,6 +115,8 @@ primi poteri (Guarisci, Ferisci, Elimina); italiano e inglese; mouse, tastiera e
 
 **Prossimi passi:** rifiniture e prestazioni del villaggio, prove su Raspberry Pi, animali (sprite da modelli 3D CC0),
 più poteri e conseguenze a lungo termine, AI opzionale con la chiave di ogni utente, poi più villaggi e civiltà.
+
+**Contribuire:** leggi [CONTRIBUTING.md](CONTRIBUTING.md) (italiano e inglese).
 
 **Provarlo:** Godot 4.7 standard → *Importa* `progetto/project.godot` → ▶. **Licenza:** AGPL-3.0-or-later: si può
 usare, modificare e vendere, ma il codice deve restare libero anche se il gioco gira online.

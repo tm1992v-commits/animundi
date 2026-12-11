@@ -20,4 +20,5 @@ Il nome «Animundi» e l'icona non sono concessi come marchio: chi pubblica una 
 
 Ogni pezzo preso da altri progetti va elencato qui con autore, link e licenza
 (solo licenze compatibili con AGPL-3.0: AGPL-3.0, GPL-3.0 (sezione 13), GPL-2.0-or-later, LGPL-3.0, MPL-2.0, MIT, BSD,
-Apache-2.0, CC0, CC BY-SA 4.0 per i contenuti).
+Apache-2.0, CC0, CC BY 4.0 e CC BY-SA 4.0 per i contenuti; mai licenze «non commerciali» o «non opere derivate»).
+Regole per chi contribuisce: `CONTRIBUTING.md`.
