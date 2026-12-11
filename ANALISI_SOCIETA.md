@@ -60,6 +60,10 @@ Analisi fatta sul codice salvato fino a b369e42, più le modifiche del compito 7
 ---
 
 ## 2. Valutazione critica della richiesta (dove propongo di cambiare)
+> **Correzione dell'11/12 sera (Carmelo):** niente logica inventata. Gli «8 assi» del punto 1 e le formule nostre
+> sono SOSTITUITI dalla traduzione di Neighborly/TDRS (MIT): tratti con nome, frequenze e conflitti; regole sociali
+> coi loro numeri; incontri e cambiamento lento dei rapporti come l'originale. Vedi `compiti/compito_S1a_carattere.md`
+> e `compiti/compito_S1b_rapporti.md`.
 1. **Da 12 tratti a 8 assi.** Diversi tratti della lista sono la stessa cosa vista dai due lati: generosità ed
    egoismo, aggressività e pacifismo, coraggio e paura. Due numeri opposti possono contraddirsi («generoso al 90 %
    ed egoista al 90 %»). Propongo **8 assi** da −1 a +1:

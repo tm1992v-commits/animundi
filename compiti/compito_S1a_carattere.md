@@ -1,61 +1,67 @@
-# Compito S1a – Blocco «persona»: il carattere di ogni abitante (8 assi)
+# Compito S1a – Blocco «persona»: i tratti di carattere (TRADUZIONE di Neighborly, MIT)
 
-Primo passo del sistema sociale approvato da Carmelo l'11/12 (`ANALISI_SOCIETA.md` §2.1 e §3). **Piccolo**: solo i
-dati del carattere, nessuna decisione cambiata ancora (le useranno S1b «rapporti» e S2 «conflitti»).
+Primo passo del sistema sociale. **Regola di Carmelo (11/12): niente logica inventata: si traduce in GDScript
+quella che già funziona nei progetti aperti.** Qui si traduce il sistema dei tratti di **Neighborly**
+(Shi Johnson-Bey, MIT: `traits.json`, `defs/defaults.py → initialize_traits`, `helpers/traits.py → add_trait`).
+Il direttore ha letto i sorgenti: la logica esatta è qui sotto. In testa a `persona_system.gd`, dopo SPDX:
+`# Logica adattata da Neighborly (c) 2022-2024 Shi Johnson-Bey, licenza MIT (vedi COPYRIGHT.md).`
 
-## Obiettivo
-Un nuovo blocco `PersonaSystem` (`progetto/sim/persona/persona_system.gd`, `system_name = "persona"`) che dà a ogni
-persona 8 assi di carattere in −1…+1:
-`altruism` (generoso + / egoista −) · `aggression` (violento + / pacifico −) · `courage` (coraggioso + / pauroso −) ·
-`sociability` · `curiosity` · `ambition` · `loyalty` · `impulsivity`.
+## La logica di Neighborly da tradurre
+- Un tratto ha: `id`, nome mostrato, `spawn_frequency` (peso di estrazione; 0 = mai estratto a caso),
+  `conflicts_with` (tratti incompatibili). Una persona non può avere due tratti in conflitto: `add_trait` rifiuta il
+  secondo.
+- Alla creazione di un personaggio, per ogni «posto tratto» della sua definizione si estrae UN tratto a caso tra
+  quelli con `spawn_frequency ≥ 1`, pesato con `spawn_frequency` (`rng.choices`), e si prova ad aggiungerlo
+  (se è in conflitto o già presente, quel posto resta vuoto: comportamento originale).
+- Da noi: `trait_slots` posti per persona (dati, 3), per i fondatori e per ogni nato. Neighborly NON ha ereditarietà
+  dai genitori: non aggiungerla.
 
-## Regole
-1. **Chi riceve il carattere:** a ogni tick il blocco guarda SOLO gli eventi nuovi (`world.events.since_id`, come fa
-   `sim/belief/belief_system.gd`: leggilo, è il modello da copiare) e gli id vivi di `LifeSystem.alive_ids()`.
-   Ogni persona che non ha ancora un carattere lo riceve, in **ordine crescente di id** (determinismo).
-   Così funziona anche con i fondatori (creati da `generate`) e con i **salvataggi vecchi** senza il blocco persona.
-2. **Fondatori e persone senza genitori conosciuti:** valori casuali dal flusso `world.rng.stream("persona")`,
-   distribuzione a campana (media di 2 numeri uniformi), poi:
-   - `sociability` = mescolanza 50/50 fra il casuale e il tratto `sociable` della vita portato in −1…+1 (2·s−1);
-   - `courage` = mescolanza 50/50 fra il casuale e `−(2·cautious−1)` (prudente = pauroso).
-   Così il carattere nuovo è coerente con i 3 tratti che la vita usa già.
-3. **Figli:** media degli assi dei due genitori (se uno manca: quello che c'è) + variazione casuale
-   (`inherit_noise` nei dati), sempre in −1…+1. I genitori si leggono con `LifeSystem.person_info(id)` (`mother`, `father`).
-4. **I morti tengono il loro carattere** (servirà per la storia e le faide).
-5. Numeri in `progetto/data/persona.json` (pesi, rumore, mescolanze), non nel codice.
+## Tabella dei tratti (dati originali di Neighborly, in `data/persona.json`)
+Solo i tratti di carattere (niente lavori, sesso, stati come `deceased`):
+skeptical↔gullible · loyal↔traitorous · introverted↔extroverted · compassionate↔callous · adventurous↔cautious ·
+charismatic↔awkward · ambitious↔lazy · hot-headed↔calm · optimistic↔pessimistic · energetic(2)↔lethargic ·
+genius↔simpleminded · intelligent · charitable · selfish · confident · insecure · friendly · flirtatious ·
+drinks_too_much · betraying. Frequenza 1 per tutti tranne `energetic` = 2 (come l'originale). Nomi mostrati IT/EN
+nei dati (es. compassionate = «Compassionevole» / «Compassionate»).
 
-## Funzioni pubbliche (le useranno gli altri blocchi e la scheda)
-`has_persona(id) -> bool` · `trait_of(id, axis: String) -> float` (0.0 se manca) · `traits_of(id) -> Dictionary` ·
-`AXES: PackedStringArray` (gli 8 nomi, in ordine fisso).
+## Collegamento coi 3 tratti che la vita usa già (unico ponte, nessuna logica nuova)
+La vita ha già `industrious`, `sociable`, `cautious` (numeri 0…1) che cambiano le sue decisioni: **non si toccano**.
+Il blocco persona li legge (`person_info().traits`) solo per escludere contraddizioni evidenti: se `sociable ≥ 0,75`
+non si estrae `introverted`; se `≤ 0,25` non si estrae `extroverted`; se `cautious ≥ 0,75` non si estrae
+`adventurous`; se `≤ 0,25` non si estrae `cautious`. (Si tolgono dalla lista prima dell'estrazione.)
+
+## Regole del blocco
+`PersonaSystem` (`progetto/sim/persona/persona_system.gd`, `system_name = "persona"`). A ogni tick legge solo gli
+eventi nuovi (`world.events.since_id`, come `sim/belief/belief_system.gd`, che è il modello) e gli id vivi di
+`LifeSystem.alive_ids()`: ogni persona senza tratti li riceve, in ordine crescente di id (funziona coi fondatori e
+coi salvataggi vecchi). Flusso casuale `world.rng.stream("persona")`. I morti tengono i tratti.
+
+## Funzioni pubbliche
+`has_persona(id)` · `traits_of(id) -> PackedStringArray` · `has_trait(id, trait_id) -> bool` ·
+`trait_name(trait_id) -> String` (chiave di traduzione) · `all_traits() -> PackedStringArray`.
 
 ## Dati e salvataggio
-Tabelle compatte come in `sim/life/population.gd`: una `PackedFloat32Array` per asse (o una sola con 8 valori per
-persona), indice = id della persona, più `PackedByteArray has`. `to_dict`/`from_dict` con tutte le tabelle e
-l'ultimo id evento letto. Ricaricare deve dare lo stesso `state_hash`.
+Tabelle compatte: per persona un piccolo elenco di indici di tratto (es. `PackedInt32Array` con `trait_slots` voci,
+−1 = vuoto) + `PackedByteArray has`. `to_dict`/`from_dict`; ricaricare → stesso `state_hash`.
 
 ## Dove si aggiunge il blocco
-Dopo `life` e prima di `belief` in `progetto/game/simulation_runner.gd` (`new_world` e il caricamento, se c'è un
-elenco di blocchi da ricreare: cercalo) e in `progetto/bench/run_life_sim.gd`. Nient'altro.
+Dopo `life` e prima di `belief` in `progetto/game/simulation_runner.gd` (`new_world`) e in
+`progetto/bench/run_life_sim.gd`. Nient'altro.
 
 ## File
 Modificabili: "progetto/sim/persona/" (nuovo), "progetto/data/persona.json" (nuovo), "progetto/tests/test_persona.gd" (nuovo),
-"progetto/game/simulation_runner.gd" (solo l'aggiunta del blocco), "progetto/bench/run_life_sim.gd" (solo l'aggiunta del blocco).
-NON toccare: `progetto/sim/life/`, `progetto/sim/core/`, `progetto/sim/belief/`, `progetto/render/`, `progetto/ui/`,
-`progetto/project.godot` (se l'editor lo riscrive: `git show HEAD:progetto/project.godot > progetto/project.godot`).
+"progetto/game/simulation_runner.gd" e "progetto/bench/run_life_sim.gd" (solo l'aggiunta del blocco).
+NON toccare: `sim/life/`, `sim/core/`, `sim/belief/`, `render/`, `ui/`, `project.godot`, `COPYRIGHT.md`.
 
 ## Vincoli
-SPDX AGPL-3.0-or-later in ogni file; i blocchi non toccano gli array degli altri (solo funzioni pubbliche);
-determinismo (niente ordine di Dictionary nelle scelte); `nice` e `timeout`; niente commit.
-**Codice entro il passo 20, rapporto con `fine` entro il passo 80.** Dopo 2 tentativi falliti: fermati e scrivi cosa hai visto.
+SPDX AGPL-3.0-or-later + riga dei crediti; i blocchi non toccano gli array degli altri; determinismo; `nice` e
+`timeout`; niente commit. **Codice entro il passo 20, rapporto con `fine` entro il passo 80.**
 
-## Test (in `tests/test_persona.gd`) e criteri di accettazione
-1. Dopo `generate` + 1 tick: tutti i fondatori hanno il carattere, ogni asse in −1…+1.
-2. Un figlio nato nella simulazione (fai correre il mondo finché nasce, max 3 anni) ha assi vicini alla media dei
-   genitori (scarto ≤ `inherit_noise` + 0,05).
-3. `sociability` è correlata col tratto `sociable` della vita (su tutti i fondatori, correlazione > 0,3).
-4. Determinismo: due mondi con lo stesso seme, 1 anno → stessi assi per tutti.
-5. Salva/ricarica a metà strada → stesso `state_hash` alla fine; un salvataggio SENZA il blocco persona si carica
-   e le persone ricevono il carattere.
-6. Tutta la suite: `godot --headless --path progetto -s res://tests/run_tests.gd` → 0 falliti (oggi ~258 + i nuovi).
-7. Costo: `bench/run_life_sim.gd -- --years=60 --seed=12345` prima e dopo, tempo entro +5 %.
-8. Rapporto onesto: cosa è fatto, misure prima/dopo, cosa no.
+## Test (`tests/test_persona.gd`) e criteri di accettazione
+1. Dopo `generate` + 1 tick tutti i fondatori hanno da 1 a `trait_slots` tratti, mai due in conflitto, mai doppi.
+2. Su 2.000 estrazioni di prova `energetic` esce circa il doppio di `lethargic` (frequenza 2 contro 1).
+3. Esclusioni: una persona con `sociable ≥ 0,75` non è mai `introverted`.
+4. Un nato riceve i tratti (corri il mondo finché nasce qualcuno, max 3 anni).
+5. Determinismo (stesso seme → stessi tratti), salva/ricarica → stesso hash, salvataggio senza il blocco → si carica.
+6. Suite completa 0 falliti; `bench/run_life_sim.gd -- --years=60 --seed=12345` prima/dopo entro +5 %.
+7. Rapporto onesto.
