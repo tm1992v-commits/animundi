@@ -663,6 +663,10 @@ func update_people(delta: float) -> void:
 	var cull: bool = cull_to_screen and visible.size.x > 0.0
 	var grown: Rect2 = visible.grow(VISIBLE_MARGIN) if cull else visible
 	for id: int in ids:
+		# Chi è dentro casa non si disegna per strada: il dato lo decide la
+		# simulazione, qui si legge soltanto.
+		if int(population.indoors[id]) != 0:
+			continue
 		var goal: Vector2 = Vector2(float(population.pos_x[id]), float(population.pos_y[id]))
 		var shown: Vector2 = _smooth_position(id, goal, delta)
 		# Dondolio solo mentre la figura si muove davvero: con il mondo fermo le

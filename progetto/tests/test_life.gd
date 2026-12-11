@@ -219,7 +219,7 @@ func test_goal_reachable_from_twenty_cells() -> void:
 	var world: World = _world_with_life(WORLD_SEED)
 	var life: LifeSystem = _life_of(world)
 	var map_size: int = _terrain_of(world).map.size
-	var warehouse: Vector2i = life.village.warehouse
+	var warehouse: Vector2i = life.village.warehouse_door
 	var cells: Array[Vector2i] = _village_cells(life, map_size, warehouse, 20)
 	assert_eq(cells.size(), 20, "venti caselle di prova nella terra del villaggio")
 	var person: int = life.alive_ids()[0]
@@ -347,7 +347,9 @@ func test_five_years_births_ages_and_couples() -> void:
 		var born: int = int(event["tick"])
 		assert_eq(int(population.birth_tick[child]), born, "il neonato nasce al tick dell'evento")
 		assert_true(population.is_female(mother), "la madre è femmina")
-		assert_eq(int(population.partner[mother]), father, "i genitori erano una coppia")
+		assert_true(int(population.partner[mother]) == father
+				or (population.alive[father] == 0 and int(population.death_tick[father]) > born),
+				"i genitori erano una coppia")
 		assert_true(population.is_alive(mother) or int(population.death_tick[mother]) > born,
 				"la madre era viva quando è nato")
 		assert_true(population.is_alive(father) or int(population.death_tick[father]) > born,

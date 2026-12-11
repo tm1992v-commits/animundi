@@ -9,13 +9,21 @@
     "min_parent_age": 16,
     "water_radius": 10,
     "house_min_distance": 2,
-    "house_max_distance": 7,
+    "house_max_distance": 10,
     "warehouse_min_distance": 2,
     "warehouse_max_distance": 7,
     "initial_food_stock": 600,
     "stock_capacity": 2600,
     "house_build_days": 20,
-    "narrow_strip_closed_sides": 2
+    "narrow_strip_closed_sides": 2,
+    "plaza_radius": 1,
+    "house_gap": 1,
+    "road_weight": 0.45,
+    "house_types": [
+      {"name": "casa_legno", "cells": 1},
+      {"name": "casa_pietra", "cells": 2},
+      {"name": "casa_intonaco", "cells": 1}
+    ]
   },
   "needs": {
     "hunger_decay_per_tick": 0.0018,

@@ -38,6 +38,15 @@ const COMMAND_KILL: String = "life_kill"
 const COMMAND_AVOID_AREA: String = "life_avoid_area"
 ## Valore di ripiego per un argomento numerico mancante o non valido.
 const INVALID_ARG: int = -2147483648
+## Sale della scelta del tipo di casa (la casella lo decide, senza caso).
+const HASH_HOUSE_TYPE: int = 7311
+## Quante caselle oltre il bordo del villaggio guarda la visita in ampiezza che
+## controlla che una struttura nuova non chiuda il passaggio.
+const CONNECTION_MARGIN: int = 4
+## Le quattro caselle attorno a una casella (mai in diagonale).
+const NEIGHBOURS: Array[Vector2i] = [
+	Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+]
 
 const EVENT_BIRTH: String = "birth"
 const EVENT_COUPLE: String = "couple"
@@ -61,13 +70,21 @@ const DEFAULT_PARAMS: Dictionary = {
 		"min_parent_age": 16,
 		"water_radius": 10,
 		"house_min_distance": 2,
-		"house_max_distance": 7,
+		"house_max_distance": 10,
 		"warehouse_min_distance": 2,
 		"warehouse_max_distance": 7,
 		"initial_food_stock": 600,
 		"stock_capacity": 2600,
 		"house_build_days": 20,
 		"narrow_strip_closed_sides": 2,
+		"plaza_radius": 1,
+		"house_gap": 1,
+		"road_weight": 0.45,
+		"house_types": [
+			{"name": "casa_legno", "cells": 1},
+			{"name": "casa_pietra", "cells": 2},
+			{"name": "casa_intonaco", "cells": 1},
+		],
 	},
 	"needs": {
 		"hunger_decay_per_tick": 0.0018,
@@ -180,6 +197,19 @@ var _map_size: int = 0
 var _safe: PackedByteArray = PackedByteArray()
 var _component: PackedInt32Array = PackedInt32Array()
 var _ground: PackedInt32Array = PackedInt32Array()
+## Caselle solide perché ci sta una struttura (casa, cantiere, magazzino), le
+## caselle che sono una porta e le caselle strada. Non si salvano: si ricavano
+## dal villaggio (che invece si salva) a ogni legame col mondo.
+var _solid: PackedByteArray = PackedByteArray()
+var _door: PackedByteArray = PackedByteArray()
+var _road: PackedByteArray = PackedByteArray()
+## Caselle occupate da una struttura O da una porta: servono a lasciare almeno
+## una casella libera fra una casa e l'altra (vedi `_house_gap`).
+var _taken: PackedByteArray = PackedByteArray()
+## Visita in ampiezza di servizio per i controlli di passaggio: si riusa senza
+## riallocare, con un segno di generazione per non doverla azzerare.
+var _visit: PackedInt32Array = PackedInt32Array()
+var _visit_mark: int = 0
 ## Griglia di ricerca del cammino (classe nativa del motore, niente nodi): la
 ## regione è la mappa, le caselle non calpestabili sono solide.
 var _astar: AStarGrid2D = AStarGrid2D.new()
@@ -273,6 +303,16 @@ var _house_min_distance: int = 0
 var _house_max_distance: int = 0
 var _house_build_days: int = 0
 var _narrow_strip_sides: int = 2
+## Piazza: raggio del lastricato (nessuna struttura ci sta sopra).
+var _plaza_radius: int = 1
+## Caselle libere minime fra una struttura e l'altra.
+var _house_gap: int = 1
+## Peso delle caselle strada nella ricerca del cammino: meno di uno, così la
+## gente preferisce le strade e si formano vie riconoscibili.
+var _road_weight: float = 0.45
+## Tipi di casa e loro ingombro, copiati da `data/life.json`.
+var _type_names: PackedStringArray = PackedStringArray()
+var _type_cells: PackedInt32Array = PackedInt32Array()
 
 ## Aree da evitare (i luoghi maledetti), una voce per area in ordine di id: il
 ## centro, il raggio e se è ancora attiva. Sono stato del blocco e si salvano.
@@ -319,6 +359,7 @@ func generate(world: World) -> void:
 	_build_ground_field()
 	var stream: RandomNumberGenerator = world.rng.stream(SYSTEM_NAME)
 	_found_village(world, stream)
+	_trace_all_roads()
 	_scarcity = _compute_scarcity()
 	world.events.add(world.clock.tick, EVENT_VILLAGE_FOUNDED, -1, {
 		"x": site.x,
@@ -525,6 +566,7 @@ func person_info(id: int) -> Dictionary:
 		"carried_food": int(population.carried_food[id]),
 		"action": LifePopulation.ACTION_KEYS[action_id],
 		"action_id": action_id,
+		"indoors": int(population.indoors[id]) != 0,
 		"moving": int(population.target_x[id]) >= 0,
 		"x": int(population.pos_x[id]),
 		"y": int(population.pos_y[id]),
@@ -542,6 +584,10 @@ func person_info(id: int) -> Dictionary:
 			"cautious": float(population.trait_cautious[id]),
 		},
 	}
+
+## Vero se la persona è dentro casa (arrivata alla porta e a dormire).
+func indoors(id: int) -> bool:
+	return population.exists(id) and int(population.indoors[id]) != 0
 
 ## Id della persona viva sulla casella (x, y), -1 se non c'è nessuno.
 func person_at(x: int, y: int) -> int:
@@ -563,7 +609,9 @@ func people_within(x: int, y: int, radius: int) -> PackedInt32Array:
 func socializing_ids() -> PackedInt32Array:
 	return population.socializing_ids()
 
-## Le case con i loro abitanti vivi: indice, posizione e id degli abitanti.
+## Le case con i loro abitanti vivi, i cantieri aperti e, per ognuno, il tipo, la
+## direzione, l'ingombro e la porta: indice, posizione, abitanti, `type`,
+## `direction`, `cells` (quante caselle occupa), `door_x`/`door_y`.
 func houses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var residents: Array[Array] = []
@@ -580,37 +628,61 @@ func houses() -> Array[Dictionary]:
 		list.append(id)
 	for house: int in range(village.house_count()):
 		var position: Vector2i = village.house_position(house)
+		var door: Vector2i = village.house_door(house)
 		result.append({
 			"index": house,
 			"x": position.x,
 			"y": position.y,
+			"type": village.house_type_of(house),
+			"direction": village.house_direction(house),
+			"cells": village.house_footprint(house),
+			"door_x": door.x,
+			"door_y": door.y,
 			"inhabitants": residents[house],
 			"building": false,
 		})
 	for site: int in range(village.build_count()):
 		var waiting: Array[int] = []
+		var site_door: Vector2i = village.build_door(site)
+		var type_name: String = village.build_type[site]
 		result.append({
 			"index": -1,
 			"x": int(village.build_x[site]),
 			"y": int(village.build_y[site]),
+			"type": type_name,
+			"direction": int(village.build_dir[site]),
+			"cells": village.type_cells_of(type_name),
+			"door_x": site_door.x,
+			"door_y": site_door.y,
 			"inhabitants": waiting,
 			"building": true,
 		})
 	return result
 
-## Il villaggio in breve: piazza, magazzino, scorta e popolazione.
+## Il villaggio in breve: piazza, magazzino con la sua porta, scorta e
+## popolazione.
 func village_info() -> Dictionary:
 	return {
 		"plaza_x": village.plaza.x,
 		"plaza_y": village.plaza.y,
 		"warehouse_x": village.warehouse.x,
 		"warehouse_y": village.warehouse.y,
+		"warehouse_door_x": village.warehouse_door.x,
+		"warehouse_door_y": village.warehouse_door.y,
 		"stock": village.stock,
 		"stock_capacity": _stock_capacity,
 		"population": population.alive_count(),
 		"houses": village.house_count(),
 		"building": village.build_count(),
+		"roads": village.road_count(),
 	}
+
+## Le caselle strada del villaggio, in ordine di creazione (solo lettura).
+func road_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for index: int in range(village.road_count()):
+		cells.append(village.road_at(index))
+	return cells
 
 ## Conti della cronaca: nascite, morti per causa, coppie formate e ancora vive.
 func stats() -> Dictionary:
@@ -757,11 +829,12 @@ func _act(id: int, hour: int) -> void:
 		_:
 			_clear_goal(id)
 
-## Pasto: dal magazzino se c'è scorta, altrimenti dalla pianta su cui si trova.
+## Pasto: dal magazzino se c'è scorta (alla sua porta), altrimenti dalla pianta
+## su cui si trova.
 func _eat_here(id: int) -> void:
 	var pop: LifePopulation = population
-	if village.stock >= _meal_cost and pop.pos_x[id] == village.warehouse.x \
-			and pop.pos_y[id] == village.warehouse.y:
+	if village.stock >= _meal_cost and pop.pos_x[id] == village.warehouse_door.x \
+			and pop.pos_y[id] == village.warehouse_door.y:
 		village.stock -= _meal_cost
 		pop.hunger[id] = minf(1.0, pop.hunger[id] + _meal_gain)
 		_clear_goal(id)
@@ -777,10 +850,11 @@ func _eat_here(id: int) -> void:
 			return
 	_clear_goal(id)
 
-## Raccolta: alla pianta prende fino alla capacità, poi porta al magazzino.
+## Raccolta: alla pianta prende fino alla capacità, poi porta al magazzino (alla
+## sua porta).
 func _collect_here(id: int) -> void:
 	var pop: LifePopulation = population
-	if pop.pos_x[id] == village.warehouse.x and pop.pos_y[id] == village.warehouse.y:
+	if pop.pos_x[id] == village.warehouse_door.x and pop.pos_y[id] == village.warehouse_door.y:
 		village.stock = mini(_stock_capacity, village.stock + int(pop.carried_food[id]))
 		pop.carried_food[id] = 0
 		_clear_goal(id)
@@ -792,17 +866,19 @@ func _collect_here(id: int) -> void:
 			pop.carried_food[id] = int(pop.carried_food[id]) + _nature.harvest(plant, room)
 	if int(pop.carried_food[id]) > 0:
 		if not _set_goal(id, LifePopulation.ACTION_COLLECT,
-				village.warehouse.x, village.warehouse.y):
+				village.warehouse_door.x, village.warehouse_door.y):
 			_clear_goal(id)
 	else:
 		pop.food_spot[id] = -1
 		_clear_goal(id)
 
-## Sonno: a casa l'energia risale; ci si sveglia solo di giorno e con la carica
-## abbastanza piena.
+## Sonno: alla porta di casa l'energia risale e la persona risulta «dentro»
+## (non si disegna per strada); ci si sveglia solo di giorno e con la carica
+## abbastanza piena, e allora si esce.
 func _sleep_here(id: int, hour: int) -> void:
 	var energy_value: float = minf(1.0, population.energy[id] + _sleep_recovery)
 	population.energy[id] = energy_value
+	population.indoors[id] = 1
 	var day_time: bool = hour >= _night_end and hour < _night_start
 	if day_time and (energy_value >= _wake_energy or energy_value >= 1.0):
 		_clear_goal(id)
@@ -839,8 +915,8 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 		var source_x: int = -1
 		var source_y: int = -1
 		if village.stock >= _meal_cost:
-			source_x = village.warehouse.x
-			source_y = village.warehouse.y
+			source_x = village.warehouse_door.x
+			source_y = village.warehouse_door.y
 		elif _nature != null:
 			var plant: int = _food_spot(id, pos_x_value, pos_y_value, tick_now)
 			if plant >= 0:
@@ -865,8 +941,8 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 		var job_x: int = -1
 		var job_y: int = -1
 		if carried > 0:
-			job_x = village.warehouse.x
-			job_y = village.warehouse.y
+			job_x = village.warehouse_door.x
+			job_y = village.warehouse_door.y
 		elif _nature != null:
 			var plant: int = _food_spot(id, pos_x_value, pos_y_value, tick_now)
 			if plant >= 0:
@@ -885,13 +961,13 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 				best_x = job_x
 				best_y = job_y
 
-	# Dormire: a casa, molto più appetibile di notte.
+	# Dormire: alla porta di casa, molto più appetibile di notte.
 	var home_x: int = pos_x_value
 	var home_y: int = pos_y_value
 	var home_index: int = int(pop.house[id])
 	if home_index >= 0:
-		var home: Vector2i = village.house_position(home_index)
-		if home.x >= 0:
+		var home: Vector2i = village.house_door(home_index)
+		if home.x >= 0 and _walkable(home.x, home.y):
 			home_x = home.x
 			home_y = home.y
 	score = _sleep_weight * _logistic(1.0 - energy_value, _sleep_midpoint, _sleep_steepness)
@@ -949,9 +1025,9 @@ func _idle_target(id: int, pos_x_value: int, pos_y_value: int, age: int,
 	var home: Vector2i = Vector2i(pos_x_value, pos_y_value)
 	var home_index: int = int(pop.house[id])
 	if home_index >= 0:
-		var house_position: Vector2i = village.house_position(home_index)
-		if house_position.x >= 0:
-			home = house_position
+		var house_door: Vector2i = village.house_door(home_index)
+		if house_door.x >= 0 and _walkable(house_door.x, house_door.y):
+			home = house_door
 	var spot: Vector2i = home
 	if age < _child_age:
 		var mum: int = int(pop.mother[id])
@@ -964,11 +1040,22 @@ func _idle_target(id: int, pos_x_value: int, pos_y_value: int, age: int,
 	if not _walkable(spot.x, spot.y):
 		spot = home if _walkable(home.x, home.y) else Vector2i(pos_x_value, pos_y_value)
 	if _inside_active_area(spot.x, spot.y):
-		if _walkable(home.x, home.y) and not _inside_active_area(home.x, home.y):
-			spot = home
-		else:
-			spot = Vector2i(pos_x_value, pos_y_value)
+		spot = _idle_outside_areas(home, Vector2i(pos_x_value, pos_y_value))
 	return spot
+
+## Punto di ripiego del gironzolio quando il sorteggio cade dentro un'area da
+## evitare: la casa (o la porta) se è fuori, altrimenti la prima vicina
+## calpestabile fuori, e solo se non c'è niente si resta dove si è.
+func _idle_outside_areas(home: Vector2i, here: Vector2i) -> Vector2i:
+	if _walkable(home.x, home.y) and not _inside_active_area(home.x, home.y):
+		return home
+	for offset: Vector2i in NEIGHBOURS:
+		var near: Vector2i = home + offset
+		if _walkable(near.x, near.y) and not _inside_active_area(near.x, near.y):
+			return near
+	if _walkable(here.x, here.y) and not _inside_active_area(here.x, here.y):
+		return here
+	return here
 
 ## Un punto a caso attorno alla casa, entro `idle_radius` caselle.
 func _random_idle_spot(home: Vector2i, stream: RandomNumberGenerator) -> Vector2i:
@@ -979,7 +1066,10 @@ func _random_idle_spot(home: Vector2i, stream: RandomNumberGenerator) -> Vector2
 ## Pianta di cibo ricordata dalla persona per la giornata: una ricerca sola al
 ## giorno invece di una a ogni decisione. Una pianta svuotata si cerca di nuovo.
 ## La ricerca è anche messa in comune per blocco di caselle, perché chi raccoglie
-## sta negli stessi posti: così le ricerche davvero fatte sono pochissime.
+## sta negli stessi posti: così le ricerche davvero fatte sono pochissime. Si
+## cerca sempre dall'ancora del blocco (la stessa per tutti quelli che ci stanno),
+## così il risultato non dipende da chi chiede per primo: una scorciatoia, mai
+## una scelta diversa.
 @warning_ignore("integer_division")
 func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 	if _nature == null:
@@ -987,24 +1077,53 @@ func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 	var day: int = _day_of(tick_now)
 	var cached: int = int(population.food_spot[id])
 	if int(population.food_spot_day[id]) == day and cached >= 0 \
-			and cached < _nature.plant_count() and int(_nature.plant_food[cached]) > 0:
+			and cached < _nature.plant_count() and int(_nature.plant_food[cached]) > 0 \
+			and _plant_usable(cached):
 		return cached
 	if _food_cache_day != day:
 		_food_cache.clear()
 		_food_cache_day = day
-	var key: int = (y / _food_block) * _map_size + (x / _food_block)
+	var component: int = _component_at(x, y)
+	var anchor: Vector2i = _block_anchor(x, y, component)
+	var key: Vector2i = Vector2i((y / _food_block) * _map_size + (x / _food_block), component)
 	if _food_cache.has(key):
 		var shared: int = int(_food_cache[key])
 		if shared >= 0 and shared < _nature.plant_count() \
-				and int(_nature.plant_food[shared]) > 0:
+				and int(_nature.plant_food[shared]) > 0 \
+				and _plant_usable(shared):
 			population.food_spot[id] = shared
 			population.food_spot_day[id] = day
 			return shared
-	var plant: int = _search_food_from(x, y, -1)
+	var plant: int = _search_food_from(anchor.x, anchor.y, -1)
 	_food_cache[key] = plant
 	population.food_spot[id] = plant
 	population.food_spot_day[id] = day
 	return plant
+
+## Vero se la pianta ha ancora cibo e non sta dentro una struttura: una casa
+## costruita sopra una pianta la nasconde, e quella pianta non si raccoglie più.
+func _plant_usable(index: int) -> bool:
+	if _nature == null or index < 0 or index >= _nature.plant_count():
+		return false
+	if int(_nature.plant_food[index]) <= 0:
+		return false
+	var position: Vector2i = _nature.plant_position(index)
+	return _walkable(position.x, position.y)
+
+## La prima casella calpestabile del blocco di `_food_block` caselle su cui sta
+## (x, y), nella stessa isola della persona: l'ancora della ricerca del cibo,
+## uguale per tutti quelli del blocco (nessun ordine di dizionario, nessun caso).
+@warning_ignore("integer_division")
+func _block_anchor(x: int, y: int, component: int) -> Vector2i:
+	var base_x: int = (x / _food_block) * _food_block
+	var base_y: int = (y / _food_block) * _food_block
+	var max_x: int = mini(base_x + _food_block, _map_size)
+	var max_y: int = mini(base_y + _food_block, _map_size)
+	for cell_y: int in range(base_y, max_y):
+		for cell_x: int in range(base_x, max_x):
+			if _walkable(cell_x, cell_y) and _component_at(cell_x, cell_y) == component:
+				return Vector2i(cell_x, cell_y)
+	return Vector2i(x, y)
 
 ## La pianta con cibo più vicina che la persona può davvero raggiungere: si parte
 ## dalla ricerca della natura e, se la pianta trovata è oltre un braccio d'acqua
@@ -1029,6 +1148,7 @@ func _search_food_from(x: int, y: int, limit: int) -> int:
 		if plant >= 0:
 			var position: Vector2i = _nature.plant_position(plant)
 			if _component_at(position.x, position.y) == my_component \
+					and _walkable(position.x, position.y) \
 					and _ground_at(position.x, position.y) >= 0 \
 					and _ground_at(position.x, position.y) <= _max_walk:
 				if not _inside_active_area(position.x, position.y):
@@ -1064,6 +1184,8 @@ func _nearest_food_outside(x: int, y: int, max_radius: int, component: int) -> i
 			continue
 		if _component_at(position.x, position.y) != component:
 			continue
+		if not _walkable(position.x, position.y):
+			continue
 		var ground: int = _ground_at(position.x, position.y)
 		if ground < 0 or ground > _max_walk:
 			continue
@@ -1074,22 +1196,55 @@ func _nearest_food_outside(x: int, y: int, max_radius: int, component: int) -> i
 	return best
 
 ## Chiude l'obiettivo: nessuna azione, nessuna destinazione, nessun cammino.
+## Chi era dentro casa esce (la porta è la casella su cui sta).
 func _clear_goal(id: int) -> void:
 	population.action[id] = LifePopulation.ACTION_NONE
 	population.target_x[id] = -1
 	population.target_y[id] = -1
 	population.path[id] = PackedInt32Array()
 	population.path_step[id] = 0
+	population.indoors[id] = 0
 
-## L'acqua non si calpesta e nemmeno le lingue di terra strette (vedi
-## _build_navigation); fuori mappa non si va.
+## L'acqua non si calpesta, nemmeno le lingue di terra strette (vedi
+## _build_navigation) e nemmeno una casella occupata da una struttura; fuori
+## mappa non si va.
 func _walkable(x: int, y: int) -> bool:
+	if not _terrain_walkable(x, y):
+		return false
+	var cell: int = y * _map_size + x
+	if cell < _solid.size() and _solid[cell] != 0:
+		return false
+	return true
+
+## Calpestabile per il solo terreno: né acqua né lingua di terra stretta.
+func _terrain_walkable(x: int, y: int) -> bool:
 	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
 		return false
 	var cell: int = y * _map_size + x
 	if int(_map.biome[cell]) == TerrainMap.BIOME_WATER:
 		return false
 	return _safe[cell] != 0
+
+## Vero se la casella porta a un edificio (casa, cantiere, magazzino).
+func is_structure(x: int, y: int) -> bool:
+	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return false
+	var cell: int = y * _map_size + x
+	return cell < _solid.size() and _solid[cell] != 0
+
+## Vero se la casella è una porta.
+func is_door(x: int, y: int) -> bool:
+	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return false
+	var cell: int = y * _map_size + x
+	return cell < _door.size() and _door[cell] != 0
+
+## Vero se la casella è strada.
+func is_road(x: int, y: int) -> bool:
+	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return false
+	var cell: int = y * _map_size + x
+	return cell < _road.size() and _road[cell] != 0
 
 ## UN passo lungo il percorso calcolato quando è stato fissato l'obiettivo: la
 ## persona avanza di una casella per tick e non ricalcola mai il cammino. Falso
@@ -1116,6 +1271,7 @@ func _follow_path(id: int) -> bool:
 	pop.pos_x[id] = x
 	pop.pos_y[id] = y
 	pop.path_step[id] = step + 1
+	pop.indoors[id] = 0
 	return true
 
 ## Fissa l'obiettivo della persona e, se serve, ne calcola il percorso una volta
@@ -1134,7 +1290,8 @@ func _set_goal(id: int, action_id: int, x: int, y: int) -> bool:
 	return _plot_route(id, x, y)
 
 ## Vero se il cammino salvato porta ancora all'obiettivo passando per la casella
-## dove la persona si trova adesso: allora un altro A* sarebbe sprecato.
+## dove la persona si trova adesso e non attraversa nessuna struttura nuova:
+## allora un altro A* sarebbe sprecato.
 func _route_usable(id: int, x: int, y: int) -> bool:
 	var pop: LifePopulation = population
 	var route: PackedInt32Array = pop.path[id]
@@ -1143,7 +1300,13 @@ func _route_usable(id: int, x: int, y: int) -> bool:
 		return false
 	if route[route.size() - 1] != y * _map_size + x:
 		return false
-	return route[step - 1] == int(pop.pos_y[id]) * _map_size + int(pop.pos_x[id])
+	if route[step - 1] != int(pop.pos_y[id]) * _map_size + int(pop.pos_x[id]):
+		return false
+	for index: int in range(step, route.size()):
+		var cell: int = route[index]
+		if cell >= 0 and cell < _solid.size() and _solid[cell] != 0:
+			return false
+	return true
 
 ## Calcola il cammino dalla casella attuale all'obiettivo e lo salva per la
 ## persona (indici di casella, più l'indice del primo passo). Falso, con
@@ -1271,8 +1434,9 @@ func _daily_births(world: World, tick_now: int, stream: RandomNumberGenerator) -
 		if stream.randf() < chance:
 			population.pregnancy_due[id] = tick_now + _pregnancy_ticks
 
-## Cantieri: ogni giorno un giorno di lavoro in meno; a zero nasce la casa e la
-## coppia che aspettava ci si trasferisce.
+## Cantieri: ogni giorno un giorno di lavoro in meno; a zero nasce la casa (con
+## il tipo, la direzione e la porta già scelti al cantiere) e la coppia che
+## aspettava ci si trasferisce. La strada dalla porta alla piazza si traccia qui.
 func _daily_construction(world: World, tick_now: int) -> void:
 	var index: int = 0
 	while index < village.build_count():
@@ -1284,8 +1448,11 @@ func _daily_construction(world: World, tick_now: int) -> void:
 		var y: int = int(village.build_y[index])
 		var first: int = int(village.build_partner_a[index])
 		var second: int = int(village.build_partner_b[index])
-		var house: int = village.add_house(x, y)
+		var door: Vector2i = village.build_door(index)
+		var house: int = village.add_house(x, y, village.build_type[index],
+				int(village.build_dir[index]), door.x, door.y)
 		village.remove_build(index)
+		_trace_road(door)
 		for person: int in [first, second]:
 			if population.is_alive(person):
 				population.house[person] = house
@@ -1303,7 +1470,6 @@ func _daily_construction(world: World, tick_now: int) -> void:
 func _daily_couples(world: World, tick_now: int, stream: RandomNumberGenerator) -> void:
 	var count: int = population.count()
 	var occupied_houses: Dictionary = _occupied_houses()
-	var occupied_cells: Dictionary = _occupied_cells()
 	for id: int in range(count):
 		if population.alive[id] == 0 or int(population.partner[id]) >= 0:
 			continue
@@ -1317,7 +1483,7 @@ func _daily_couples(world: World, tick_now: int, stream: RandomNumberGenerator) 
 				* (_couple_social_floor + _couple_social_weight * float(population.trait_sociable[id]))
 		if stream.randf() >= chance:
 			continue
-		_couple_up(world, id, candidate, tick_now, occupied_houses, occupied_cells)
+		_couple_up(world, id, candidate, tick_now, occupied_houses)
 
 ## Cerca il compagno possibile: stesso villaggio, sesso diverso, libero, in età
 ## da coppia, non parente stretto. A parità di età vince l'id più basso.
@@ -1348,7 +1514,7 @@ func _find_partner(id: int, tick_now: int) -> int:
 ## Forma la coppia: la casa libera se c'è, altrimenti un cantiere; senza posto
 ## per costruire resta con i genitori.
 func _couple_up(world: World, first: int, second: int, tick_now: int,
-		occupied_houses: Dictionary, occupied_cells: Dictionary) -> void:
+		occupied_houses: Dictionary) -> void:
 	population.partner[first] = second
 	population.partner[second] = first
 	_couples_formed += 1
@@ -1363,11 +1529,17 @@ func _couple_up(world: World, first: int, second: int, tick_now: int,
 		population.house[first] = house
 		population.house[second] = house
 	else:
-		var spot: Vector2i = _find_free_cell(village.plaza, _house_min_distance,
-				_house_max_distance, occupied_cells)
-		if spot.x >= 0:
-			village.start_build(spot.x, spot.y, _house_build_days, first, second)
-			occupied_cells[spot] = true
+		var place: Dictionary = _find_house_spot(village.plaza, _house_min_distance,
+				_house_max_distance)
+		if not place.is_empty():
+			var spot: Vector2i = Vector2i(int(place["x"]), int(place["y"]))
+			var door: Vector2i = Vector2i(int(place["door_x"]), int(place["door_y"]))
+			var site: int = village.start_build(spot.x, spot.y, _house_build_days,
+					first, second, str(place["type"]), int(place["direction"]),
+					door.x, door.y)
+			# Il cantiere prenota subito l'ingombro della casa: nessuno ci passa
+			# sopra mentre i muratori lavorano.
+			_apply_structure(village.build_cells(site), door)
 			data["building"] = true
 			data["x"] = spot.x
 			data["y"] = spot.y
@@ -1384,8 +1556,8 @@ func _give_birth(world: World, mother_id: int, tick_now: int,
 	if father_id >= 0:
 		child_surname = pop.surname[father_id]
 	var home_index: int = int(pop.house[mother_id])
-	var home: Vector2i = village.house_position(home_index)
-	if home.x < 0:
+	var home: Vector2i = village.house_door(home_index)
+	if home.x < 0 or not _walkable(home.x, home.y):
 		home = Vector2i(int(pop.pos_x[mother_id]), int(pop.pos_y[mother_id]))
 	var child: int = pop.add_person(
 			names.first_name(stream, female),
@@ -1481,17 +1653,6 @@ func _occupied_houses() -> Dictionary:
 			occupied[house] = true
 	return occupied
 
-## Caselle già prese: piazza, magazzino, case e cantieri.
-func _occupied_cells() -> Dictionary:
-	var occupied: Dictionary = {}
-	occupied[village.plaza] = true
-	occupied[village.warehouse] = true
-	for index: int in range(village.house_count()):
-		occupied[village.house_position(index)] = true
-	for index: int in range(village.build_count()):
-		occupied[Vector2i(int(village.build_x[index]), int(village.build_y[index]))] = true
-	return occupied
-
 # ------------------------------------------------------------ fondazione
 
 ## La piazza: il prato vicino all'acqua più vicino al centro della mappa. La
@@ -1575,17 +1736,26 @@ func _cells_near_water(radius: int) -> PackedByteArray:
 			near[cell] = 1
 	return near
 
-## Il magazzino sta vicino alla piazza, sulla prima casella di prato libera.
+## Il magazzino sta vicino alla piazza, sulla prima casella di prato libera con
+## una porta libera accanto. La sua porta esiste come quella delle case: si entra
+## da lì, non dalla casella del magazzino.
 func _place_warehouse() -> void:
-	var occupied: Dictionary = {}
-	occupied[village.plaza] = true
-	var spot: Vector2i = _find_free_cell(village.plaza,
-			int(section("village")["warehouse_min_distance"]),
-			int(section("village")["warehouse_max_distance"]), occupied)
-	village.warehouse = spot if spot.x >= 0 else village.plaza
+	var settings: Dictionary = section("village")
+	var place: Dictionary = _find_structure_spot(village.plaza,
+			int(settings["warehouse_min_distance"]),
+			int(settings["warehouse_max_distance"]), 1)
+	if place.is_empty():
+		village.warehouse = village.plaza
+		village.warehouse_door = village.plaza
+		return
+	village.warehouse = Vector2i(int(place["x"]), int(place["y"]))
+	village.warehouse_door = Vector2i(int(place["door_x"]), int(place["door_y"]))
+	var cells: Array[Vector2i] = [village.warehouse]
+	_apply_structure(cells, village.warehouse_door)
 
 ## Crea le coppie iniziali con i loro figli e una casa per coppia attorno alla
-## piazza. Tutti i numeri vengono dal JSON.
+## piazza. Ogni casa ha il suo tipo, la sua direzione e la sua porta; tutti
+## nascono sulla porta di casa. I numeri vengono dal JSON.
 func _found_village(world: World, stream: RandomNumberGenerator) -> void:
 	var settings: Dictionary = section("village")
 	var pairs: int = int(settings["adult_pairs"])
@@ -1596,16 +1766,17 @@ func _found_village(world: World, stream: RandomNumberGenerator) -> void:
 	var child_max: int = int(settings["child_age_max"])
 	var min_parent_age: int = int(settings["min_parent_age"])
 	var tick_now: int = world.clock.tick
-	var occupied: Dictionary = _occupied_cells()
 	for pair: int in range(pairs):
-		var spot: Vector2i = _find_free_cell(village.plaza,
-				int(settings["house_min_distance"]), int(settings["house_max_distance"]),
-				occupied)
-		if spot.x < 0:
+		var place: Dictionary = _find_house_spot(village.plaza,
+				int(settings["house_min_distance"]), int(settings["house_max_distance"]))
+		if place.is_empty():
 			push_error("LifeSystem: niente posto per la casa della coppia %d" % pair)
 			break
-		occupied[spot] = true
-		var house: int = village.add_house(spot.x, spot.y)
+		var spot: Vector2i = Vector2i(int(place["x"]), int(place["y"]))
+		var door: Vector2i = Vector2i(int(place["door_x"]), int(place["door_y"]))
+		var house: int = village.add_house(spot.x, spot.y, str(place["type"]),
+				int(place["direction"]), door.x, door.y)
+		_apply_structure(village.house_cells(house), door)
 		var man_years: int = stream.randi_range(adult_min, adult_max)
 		var woman_years: int = stream.randi_range(adult_min, adult_max)
 		var man_birth: int = tick_now - _days_to_ticks(_age_days(stream, man_years))
@@ -1613,13 +1784,13 @@ func _found_village(world: World, stream: RandomNumberGenerator) -> void:
 		var man: int = population.add_person(
 				names.first_name(stream, false), names.surname(stream),
 				LifePopulation.SEX_MALE, man_birth, -1, -1, house,
-				spot.x, spot.y,
+				door.x, door.y,
 				_initial_need(stream), _initial_need(stream), _initial_need(stream),
 				stream.randf(), stream.randf(), stream.randf())
 		var woman: int = population.add_person(
 				names.first_name(stream, true), names.surname(stream),
 				LifePopulation.SEX_FEMALE, woman_birth, -1, -1, house,
-				spot.x, spot.y,
+				door.x, door.y,
 				_initial_need(stream), _initial_need(stream), _initial_need(stream),
 				stream.randf(), stream.randf(), stream.randf())
 		population.partner[man] = woman
@@ -1636,7 +1807,7 @@ func _found_village(world: World, stream: RandomNumberGenerator) -> void:
 					population.surname[man],
 					LifePopulation.SEX_FEMALE,
 					tick_now - _days_to_ticks(_age_days(stream, child_years)),
-					woman, man, house, spot.x, spot.y,
+					woman, man, house, door.x, door.y,
 					_initial_need(stream), _initial_need(stream), _initial_need(stream),
 					stream.randf(), stream.randf(), stream.randf())
 
@@ -1652,35 +1823,374 @@ func _days_to_ticks(days: int) -> int:
 func _initial_need(stream: RandomNumberGenerator) -> float:
 	return stream.randf_range(_need_min, _need_max)
 
-## Prima casella di prato libera su un anello attorno a `center`, dal più vicino
-## al più lontano; (-1, -1) se non c'è posto.
-func _find_free_cell(center: Vector2i, min_distance: int, max_distance: int,
-		occupied: Dictionary) -> Vector2i:
+# ------------------------------------------------------------ posto e ingombro
+
+## Il tipo di casa di una casella: sempre lo stesso per la stessa casella, senza
+## caso (così un caricamento ritrova la stessa casa).
+func _house_type_for(x: int, y: int) -> String:
+	if _type_names.is_empty():
+		return ""
+	return _type_names[LifeVillage.cell_hash(x, y, HASH_HOUSE_TYPE) % _type_names.size()]
+
+## Cerca il posto per una casa del tipo che tocca alla casella: anelli attorno
+## alla piazza dal più vicino al più lontano, e per ogni casella prima la
+## direzione con la porta rivolta alla piazza. {} se non c'è posto.
+func _find_house_spot(center: Vector2i, min_distance: int, max_distance: int) -> Dictionary:
+	var spot: Dictionary = {}
 	for distance: int in range(maxi(1, min_distance), max_distance + 1):
 		for offset_y: int in range(-distance, distance + 1):
 			var offset_x: int = distance - absi(offset_y)
 			if offset_x == 0:
-				var candidate: Vector2i = Vector2i(center.x, center.y + offset_y)
-				if _buildable(candidate, occupied):
-					return candidate
+				spot = _house_spot_at(Vector2i(center.x, center.y + offset_y))
+				if not spot.is_empty():
+					return spot
 				continue
-			var left: Vector2i = Vector2i(center.x - offset_x, center.y + offset_y)
-			if _buildable(left, occupied):
-				return left
-			var right: Vector2i = Vector2i(center.x + offset_x, center.y + offset_y)
-			if _buildable(right, occupied):
-				return right
-	return Vector2i(-1, -1)
+			spot = _house_spot_at(Vector2i(center.x - offset_x, center.y + offset_y))
+			if not spot.is_empty():
+				return spot
+			spot = _house_spot_at(Vector2i(center.x + offset_x, center.y + offset_y))
+			if not spot.is_empty():
+				return spot
+	return {}
 
-## Su una casa si costruisce solo su prato libero e calpestabile, dentro la mappa.
-func _buildable(cell: Vector2i, occupied: Dictionary) -> bool:
-	if occupied.has(cell) or _map == null:
+## La casa che può stare con origine in `cell`: prova il tipo della casella e,
+## se è lunga e non entra, un tipo di una casella. {} se non ci sta.
+func _house_spot_at(cell: Vector2i) -> Dictionary:
+	var type_name: String = _house_type_for(cell.x, cell.y)
+	var fallback: String = village.type_with_cells(1)
+	var tries: PackedStringArray = PackedStringArray([type_name])
+	if village.type_cells_of(type_name) > 1 and not fallback.is_empty() and fallback != type_name:
+		tries.append(fallback)
+	for attempt: String in tries:
+		var spot: Dictionary = _structure_spot_at(cell, village.type_cells_of(attempt),
+				attempt)
+		if not spot.is_empty():
+			return spot
+	return {}
+
+## Cerca il posto per una struttura di `cells` caselle (senza tipo: il magazzino)
+## attorno alla piazza.
+func _find_structure_spot(center: Vector2i, min_distance: int, max_distance: int,
+		cells: int) -> Dictionary:
+	var spot: Dictionary = {}
+	for distance: int in range(maxi(1, min_distance), max_distance + 1):
+		for offset_y: int in range(-distance, distance + 1):
+			var offset_x: int = distance - absi(offset_y)
+			if offset_x == 0:
+				spot = _structure_spot_at(
+						Vector2i(center.x, center.y + offset_y), cells, "")
+				if not spot.is_empty():
+					return spot
+				continue
+			spot = _structure_spot_at(Vector2i(center.x - offset_x, center.y + offset_y),
+					cells, "")
+			if not spot.is_empty():
+				return spot
+			spot = _structure_spot_at(Vector2i(center.x + offset_x, center.y + offset_y),
+					cells, "")
+			if not spot.is_empty():
+				return spot
+	return {}
+
+## La struttura con origine in `cell`, se ci sta: prima con la porta verso +x,
+## poi verso +y (o viceversa, secondo il lato da cui arriva la piazza).
+func _structure_spot_at(cell: Vector2i, cells: int, type_name: String) -> Dictionary:
+	for direction: int in _door_order(cell):
+		var footprint: Array[Vector2i] = LifeVillage.footprint(cell, cells, direction)
+		var door: Vector2i = LifeVillage.door_of(cell, cells, direction)
+		if _spot_ok(footprint, door):
+			return {
+				"x": cell.x,
+				"y": cell.y,
+				"type": type_name,
+				"direction": direction,
+				"door_x": door.x,
+				"door_y": door.y,
+			}
+	return {}
+
+## Le due direzioni in cui provare una struttura: prima quella che gira la porta
+## verso la piazza. Deterministico (nessun ordine di dizionario, nessun caso).
+func _door_order(cell: Vector2i) -> PackedInt32Array:
+	var to_plaza: Vector2i = village.plaza - cell
+	if to_plaza.x >= to_plaza.y:
+		return PackedInt32Array([LifeVillage.DIR_SOUTH, LifeVillage.DIR_EAST])
+	return PackedInt32Array([LifeVillage.DIR_EAST, LifeVillage.DIR_SOUTH])
+
+## Vero se la struttura può stare lì: ingombro su prato libero, porta libera e
+## calpestabile, una casella di rispetto dalle altre strutture e il passaggio
+## del villaggio non chiuso.
+func _spot_ok(cells: Array[Vector2i], door: Vector2i) -> bool:
+	if _map == null or cells.is_empty():
 		return false
-	if not _map.in_bounds(cell.x, cell.y):
+	if not _in_map(door.x, door.y) or not _terrain_walkable(door.x, door.y):
 		return false
-	if int(_map.get_biome(cell.x, cell.y)) != TerrainMap.BIOME_GRASS:
+	if _taken_at(door.x, door.y) != 0:
 		return false
-	return _walkable(cell.x, cell.y)
+	for cell: Vector2i in cells:
+		if not _in_map(cell.x, cell.y):
+			return false
+		if int(_map.get_biome(cell.x, cell.y)) != TerrainMap.BIOME_GRASS:
+			return false
+		if not _terrain_walkable(cell.x, cell.y):
+			return false
+		if _is_plaza(cell.x, cell.y):
+			return false
+		if _taken_at(cell.x, cell.y) != 0:
+			return false
+		if int(_road_at(cell.x, cell.y)) != 0:
+			return false
+		if _neighbour_structure(cell.x, cell.y):
+			return false
+	# La porta deve restare libera: nessuna struttura a ridosso, così fra una casa
+	# e l'altra resta una casella di passaggio sul lato della porta (due porte
+	# possono invece dare sullo stesso vicolo).
+	for offset: Vector2i in NEIGHBOURS:
+		var near: Vector2i = door + offset
+		if cells.has(near):
+			continue
+		if _solid_at(near.x, near.y) != 0:
+			return false
+	return _connections_ok(cells, door)
+
+## Vero se una casella o una delle sue vicine entro `_house_gap` è già occupata
+## da una struttura (le porte no: due case possono affacciarsi sullo stesso
+## passaggio).
+func _neighbour_structure(x: int, y: int) -> bool:
+	for distance: int in range(1, _house_gap + 1):
+		for offset_y: int in range(-distance, distance + 1):
+			var offset_x: int = distance - absi(offset_y)
+			if _solid_at(x + offset_x, y + offset_y) != 0:
+				return true
+			if offset_x != 0 and _solid_at(x - offset_x, y + offset_y) != 0:
+				return true
+	return false
+
+func _taken_at(x: int, y: int) -> int:
+	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return 0
+	var cell: int = y * _map_size + x
+	if cell >= _taken.size():
+		return 0
+	return int(_taken[cell])
+
+func _road_at(x: int, y: int) -> int:
+	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return 0
+	var cell: int = y * _map_size + x
+	if cell >= _road.size():
+		return 0
+	return int(_road[cell])
+
+## Vero se la casella sta sul lastricato della piazza.
+func _is_plaza(x: int, y: int) -> bool:
+	return absi(x - village.plaza.x) <= _plaza_radius \
+			and absi(y - village.plaza.y) <= _plaza_radius
+
+## Vero se, messa la struttura lì, tutte le porte e la piazza restano
+## raggiungibili a piedi: una visita in ampiezza locale attorno al villaggio
+## (non su tutta la mappa), con le caselle della struttura nuova già solide.
+func _connections_ok(cells: Array[Vector2i], door: Vector2i) -> bool:
+	var plaza: Vector2i = village.plaza
+	if not _terrain_walkable(plaza.x, plaza.y):
+		return false
+	var min_x: int = mini(plaza.x, door.x)
+	var min_y: int = mini(plaza.y, door.y)
+	var max_x: int = maxi(plaza.x, door.x)
+	var max_y: int = maxi(plaza.y, door.y)
+	for cell: Vector2i in cells:
+		min_x = mini(min_x, cell.x)
+		min_y = mini(min_y, cell.y)
+		max_x = maxi(max_x, cell.x)
+		max_y = maxi(max_y, cell.y)
+	for index: int in range(village.house_count()):
+		var house_door: Vector2i = village.house_door(index)
+		min_x = mini(min_x, house_door.x)
+		min_y = mini(min_y, house_door.y)
+		max_x = maxi(max_x, house_door.x)
+		max_y = maxi(max_y, house_door.y)
+	for index: int in range(village.build_count()):
+		var site_door: Vector2i = village.build_door(index)
+		min_x = mini(min_x, site_door.x)
+		min_y = mini(min_y, site_door.y)
+		max_x = maxi(max_x, site_door.x)
+		max_y = maxi(max_y, site_door.y)
+	if village.warehouse_door.x >= 0:
+		min_x = mini(min_x, village.warehouse_door.x)
+		min_y = mini(min_y, village.warehouse_door.y)
+		max_x = maxi(max_x, village.warehouse_door.x)
+		max_y = maxi(max_y, village.warehouse_door.y)
+	min_x = maxi(0, min_x - CONNECTION_MARGIN)
+	min_y = maxi(0, min_y - CONNECTION_MARGIN)
+	max_x = mini(_map_size - 1, max_x + CONNECTION_MARGIN)
+	max_y = mini(_map_size - 1, max_y + CONNECTION_MARGIN)
+	var width: int = max_x - min_x + 1
+	var height: int = max_y - min_y + 1
+	if width <= 0 or height <= 0:
+		return false
+	_visit_mark += 1
+	if _visit_mark >= 0x3fffffff:
+		_visit.fill(0)
+		_visit_mark = 1
+	var queue: PackedInt32Array = PackedInt32Array()
+	queue.resize(width * height)
+	var head: int = 0
+	var tail: int = 0
+	var start: int = (plaza.y - min_y) * width + (plaza.x - min_x)
+	_visit[start] = _visit_mark
+	queue[tail] = start
+	tail += 1
+	while head < tail:
+		var index: int = queue[head]
+		head += 1
+		var x: int = index % width + min_x
+		var y: int = (index - (index % width)) / width + min_y
+		for offset: Vector2i in NEIGHBOURS:
+			var next_x: int = x + offset.x
+			var next_y: int = y + offset.y
+			if next_x < min_x or next_y < min_y or next_x > max_x or next_y > max_y:
+				continue
+			var next_x_rel: int = next_x - min_x
+			var next: int = (next_y - min_y) * width + next_x_rel
+			if _visit[next] == _visit_mark:
+				continue
+			if not _terrain_walkable(next_x, next_y):
+				continue
+			if _solid_at(next_x, next_y) != 0:
+				continue
+			if cells.has(Vector2i(next_x, next_y)):
+				continue
+			_visit[next] = _visit_mark
+			queue[tail] = next
+			tail += 1
+	if _visit[_visit_index(plaza.x, plaza.y, min_x, min_y, width)] != _visit_mark:
+		return false
+	if _visit[_visit_index(door.x, door.y, min_x, min_y, width)] != _visit_mark:
+		return false
+	for index: int in range(village.house_count()):
+		var house_door: Vector2i = village.house_door(index)
+		if not _reachable_in_visit(house_door, min_x, min_y, width, max_x, max_y):
+			return false
+	for index: int in range(village.build_count()):
+		var site_door: Vector2i = village.build_door(index)
+		if not _reachable_in_visit(site_door, min_x, min_y, width, max_x, max_y):
+			return false
+	if village.warehouse_door.x >= 0 \
+			and not _reachable_in_visit(village.warehouse_door, min_x, min_y, width,
+					max_x, max_y):
+		return false
+	# Il villaggio non si chiude: dalla piazza si deve ancora uscire verso la
+	# campagna (una casella calpestabile sul bordo della visita). Senza questo
+	# controllo una casa nuova sull'ultimo passaggio affamerebbe il villaggio.
+	var border_cells: int = 0
+	var exit: bool = false
+	for x: int in range(min_x, max_x + 1):
+		for y: int in range(min_y, max_y + 1):
+			if x != min_x and x != max_x and y != min_y and y != max_y:
+				continue
+			if not _terrain_walkable(x, y):
+				continue
+			border_cells += 1
+			if _visit[_visit_index(x, y, min_x, min_y, width)] == _visit_mark:
+				exit = true
+	if border_cells > 0 and not exit:
+		return false
+	return true
+
+func _reachable_in_visit(cell: Vector2i, min_x: int, min_y: int, width: int,
+		max_x: int, max_y: int) -> bool:
+	if cell.x < min_x or cell.y < min_y or cell.x > max_x or cell.y > max_y:
+		return false
+	return _visit[_visit_index(cell.x, cell.y, min_x, min_y, width)] == _visit_mark
+
+## Indice della casella nella tabella di visita della visita in ampiezza.
+static func _visit_index(x: int, y: int, min_x: int, min_y: int, width: int) -> int:
+	return (y - min_y) * width + (x - min_x)
+
+func _solid_at(x: int, y: int) -> int:
+	if x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return 0
+	var cell: int = y * _map_size + x
+	if cell >= _solid.size():
+		return 0
+	return int(_solid[cell])
+
+## Segna subito solida una struttura nuova (e la sua porta) nella navigazione e
+## sposta sulla porta chi si trovasse sulle sue caselle.
+func _apply_structure(cells: Array[Vector2i], door: Vector2i) -> void:
+	for cell: Vector2i in cells:
+		if not _in_map(cell.x, cell.y):
+			continue
+		var index: int = cell.y * _map_size + cell.x
+		if index < _solid.size():
+			_solid[index] = 1
+		if index < _taken.size():
+			_taken[index] = 1
+		if _astar != null:
+			_astar.set_point_solid(cell, true)
+	if _in_map(door.x, door.y):
+		var door_index: int = door.y * _map_size + door.x
+		if door_index < _door.size():
+			_door[door_index] = 1
+		if door_index < _taken.size():
+			_taken[door_index] = 1
+	_displace_people(cells, door)
+
+## Chi sta su una casella diventata solida va sulla porta della struttura.
+func _displace_people(cells: Array[Vector2i], door: Vector2i) -> void:
+	if cells.is_empty():
+		return
+	for id: int in range(population.count()):
+		if population.alive[id] == 0:
+			continue
+		if not cells.has(Vector2i(int(population.pos_x[id]), int(population.pos_y[id]))):
+			continue
+		population.pos_x[id] = door.x
+		population.pos_y[id] = door.y
+		_clear_goal(id)
+
+# --- strade ------------------------------------------------------------------
+
+## Traccia (una volta sola con l'A*) la strada dalla porta alla piazza e la segna
+## come strada: le caselle strada costano meno, così la gente le preferisce.
+func _trace_road(door: Vector2i) -> void:
+	if _astar == null or not _in_map(door.x, door.y):
+		return
+	if not _walkable(door.x, door.y):
+		return
+	var points: Array[Vector2i] = _astar.get_id_path(door, village.plaza)
+	path_searches += 1
+	if points.is_empty():
+		return
+	for point: Vector2i in points:
+		if point == door or _is_plaza(point.x, point.y):
+			continue
+		_add_road_cell(point)
+
+## Segna una casella come strada (una volta sola).
+func _add_road_cell(cell: Vector2i) -> void:
+	if not _in_map(cell.x, cell.y):
+		return
+	var index: int = cell.y * _map_size + cell.x
+	if index >= _road.size() or _road[index] != 0:
+		return
+	if _solid[index] != 0:
+		return
+	_road[index] = 1
+	village.add_road(cell.x, cell.y)
+	if _astar != null:
+		_astar.set_point_weight_scale(cell, _road_weight)
+
+## Le strade di tutto il villaggio: una per ogni porta, nell'ordine delle case
+## (poi il magazzino). Le strade già tracciate attirano quelle nuove, quindi le
+## vie si uniscono invece di moltiplicarsi.
+func _trace_all_roads() -> void:
+	for index: int in range(village.house_count()):
+		_trace_road(village.house_door(index))
+	for index: int in range(village.build_count()):
+		_trace_road(village.build_door(index))
+	if village.warehouse_door.x >= 0:
+		_trace_road(village.warehouse_door)
 
 # ------------------------------------------------------------ mondo e parametri
 
@@ -1691,6 +2201,7 @@ func _ensure_bindings(world: World) -> void:
 		return
 	_bind_world(world)
 	_build_ground_field()
+	_ensure_village()
 
 func _bind_world(world: World) -> void:
 	_terrain = world.get_system(TerrainSystem.SYSTEM_NAME) as TerrainSystem
@@ -1700,6 +2211,169 @@ func _bind_world(world: World) -> void:
 	_build_navigation()
 	# La mappa appena letta è già quella buona: gli eventi passati non contano.
 	_nav_event_id = world.events.count()
+
+## Dopo un caricamento: un salvataggio vecchio (senza porte, tipi e strade) le
+## ritrova qui, in modo deterministico (tipo dalla casella, porta libera,
+## strade una volta sola). Con il dato già nel salvataggio non tocca niente.
+func _ensure_village() -> void:
+	if _map == null:
+		return
+	# Prima i tipi e le direzioni (che decidono l'ingombro), poi le porte: una
+	# casa lunga ritrovata non deve coprire la porta di un'altra.
+	var claimed: Dictionary = {}
+	var changed: bool = false
+	for index: int in range(village.house_count()):
+		if _ensure_house_type(index, claimed):
+			changed = true
+	for index: int in range(village.build_count()):
+		if _ensure_build_type(index, claimed):
+			changed = true
+	if changed:
+		_build_structure_field()
+	var doors_changed: bool = false
+	if village.warehouse.x >= 0 and not _door_usable(village.warehouse_door):
+		village.warehouse_door = _fallback_door(village.warehouse, 1)
+		_mark_door(village.warehouse_door)
+		doors_changed = true
+	for index: int in range(village.house_count()):
+		var door: Vector2i = village.house_door(index)
+		if not _door_usable(door):
+			door = _fallback_door(village.house_position(index),
+					village.type_cells_of(village.house_type[index]))
+			village.house_door_x[index] = door.x
+			village.house_door_y[index] = door.y
+			_mark_door(door)
+			doors_changed = true
+	for index: int in range(village.build_count()):
+		var site_door: Vector2i = village.build_door(index)
+		if not _door_usable(site_door):
+			site_door = _fallback_door(Vector2i(int(village.build_x[index]),
+					int(village.build_y[index])),
+					village.type_cells_of(village.build_type[index]))
+			village.build_door_x[index] = site_door.x
+			village.build_door_y[index] = site_door.y
+			_mark_door(site_door)
+			doors_changed = true
+	if doors_changed:
+		_build_structure_field()
+		_build_astar()
+	var has_structures: bool = village.house_count() > 0 or village.build_count() > 0 \
+			or village.warehouse.x >= 0
+	if has_structures and village.road_count() == 0:
+		_trace_all_roads()
+
+## Segna una porta nelle tabelle di navigazione (per non assegnarla due volte).
+func _mark_door(door: Vector2i) -> void:
+	if not _in_map(door.x, door.y):
+		return
+	var index: int = door.y * _map_size + door.x
+	if index < _door.size():
+		_door[index] = 1
+	if index < _taken.size():
+		_taken[index] = 1
+
+## Vero se la porta è dentro la mappa e calpestabile.
+func _door_usable(door: Vector2i) -> bool:
+	if not _in_map(door.x, door.y):
+		return false
+	if _solid_at(door.x, door.y) != 0:
+		return false
+	return _terrain_walkable(door.x, door.y)
+
+## Ritrova tipo e direzione della casa `index` di un salvataggio vecchio (la
+## porta arriva dopo, quando tutti gli ingombri sono noti).
+func _ensure_house_type(index: int, claimed: Dictionary) -> bool:
+	if not village.house_type[index].is_empty():
+		return false
+	var position: Vector2i = village.house_position(index)
+	var type_name: String = _house_type_for(position.x, position.y)
+	var direction: int = LifeVillage.DIR_EAST
+	if village.type_cells_of(type_name) > 1:
+		var usable: int = _long_direction(position, village.type_cells_of(type_name), claimed)
+		if usable >= 0:
+			direction = usable
+		else:
+			type_name = village.type_with_cells(1)
+			direction = LifeVillage.DIR_EAST
+	village.house_type[index] = type_name
+	village.house_dir[index] = direction
+	for cell: Vector2i in LifeVillage.footprint(position,
+			village.type_cells_of(type_name), direction):
+		claimed[cell] = true
+	return true
+
+## Lo stesso per il cantiere `index`.
+func _ensure_build_type(index: int, claimed: Dictionary) -> bool:
+	if not village.build_type[index].is_empty():
+		return false
+	var position: Vector2i = Vector2i(int(village.build_x[index]), int(village.build_y[index]))
+	var type_name: String = _house_type_for(position.x, position.y)
+	var direction: int = LifeVillage.DIR_EAST
+	if village.type_cells_of(type_name) > 1:
+		var usable: int = _long_direction(position, village.type_cells_of(type_name), claimed)
+		if usable >= 0:
+			direction = usable
+		else:
+			type_name = village.type_with_cells(1)
+			direction = LifeVillage.DIR_EAST
+	village.build_type[index] = type_name
+	village.build_dir[index] = direction
+	for cell: Vector2i in LifeVillage.footprint(position,
+			village.type_cells_of(type_name), direction):
+		claimed[cell] = true
+	return true
+
+## La direzione in cui una casa lunga `cells` caselle entra davvero (la coda
+## dell'ingombro è libera e non l'ha già presa un'altra casa ritrovata); -1 se
+## non entra da nessuno dei due lati.
+func _long_direction(position: Vector2i, cells: int, claimed: Dictionary) -> int:
+	for direction: int in _door_order(position):
+		var footprint: Array[Vector2i] = LifeVillage.footprint(position, cells, direction)
+		var ok: bool = true
+		for index: int in range(1, footprint.size()):
+			var cell: Vector2i = footprint[index]
+			if claimed.has(cell):
+				ok = false
+				break
+			if not _in_map(cell.x, cell.y) or not _terrain_walkable(cell.x, cell.y):
+				ok = false
+				break
+			if int(_map.get_biome(cell.x, cell.y)) != TerrainMap.BIOME_GRASS:
+				ok = false
+				break
+			if _solid_at(cell.x, cell.y) != 0:
+				ok = false
+				break
+		if ok:
+			return direction
+	return -1
+
+## La porta di ripiego di una struttura già piantata: la prima casella libera e
+## calpestabile fra le due direzioni usabili (prima quella verso la piazza).
+func _fallback_door(cell: Vector2i, cells: int) -> Vector2i:
+	var first: Vector2i = Vector2i(-1, -1)
+	for direction: int in _door_order(cell):
+		var door: Vector2i = LifeVillage.door_of(cell, cells, direction)
+		if not _door_usable(door):
+			continue
+		if first.x < 0:
+			first = door
+		if _taken_at(door.x, door.y) == 0:
+			return door
+	if first.x >= 0:
+		return first
+	# Ripiego: qualunque casella libera accanto all'ingombro (un salvataggio
+	# vecchio può avere le case così strette che il lato della porta è occupato).
+	for footprint_cell: Vector2i in LifeVillage.footprint(cell, cells, LifeVillage.DIR_EAST):
+		for offset: Vector2i in NEIGHBOURS:
+			var near: Vector2i = footprint_cell + offset
+			if not _door_usable(near):
+				continue
+			if _taken_at(near.x, near.y) == 0:
+				return near
+			if first.x < 0:
+				first = near
+	return first
 
 ## Il terreno cambia solo se un comando lo tocca: gli eventi lo dicono. Si
 ## leggono solo i nuovi (gli id crescono di uno, vedi EventLog.add), così il
@@ -1727,7 +2401,8 @@ func _follow_terrain_changes(world: World) -> void:
 ## una casella che il villaggio non usa: così resta una sola isola di terra
 ## compatta e il cammino non passa mai su un istmo. Poi divide la terra
 ## calpestabile in isole collegate, così nessuno cerca cibo oltre un braccio
-## d'acqua, e prepara la griglia A* con cui si calcolano i percorsi.
+## d'acqua, segna solide le caselle delle strutture e prepara la griglia A* con
+## cui si calcolano i percorsi (le strade costano meno).
 @warning_ignore("integer_division")
 func _build_navigation() -> void:
 	var total: int = _map_size * _map_size
@@ -1736,6 +2411,10 @@ func _build_navigation() -> void:
 	_component = PackedInt32Array()
 	_component.resize(total)
 	_component.fill(-1)
+	_visit = PackedInt32Array()
+	_visit.resize(total)
+	_visit.fill(0)
+	_visit_mark = 0
 	if _map == null:
 		return
 	var water: int = TerrainMap.BIOME_WATER
@@ -1789,12 +2468,55 @@ func _build_navigation() -> void:
 				queue[tail] = cell + _map_size
 				tail += 1
 		next_component += 1
+	_build_structure_field()
 	_build_astar()
+
+## Rilegge dal villaggio le caselle solide (strutture), le porte e le strade.
+## Si ricava sempre dal dato salvato, quindi è idempotente: la chiama la
+## navigazione e la chiama chi mette una struttura nuova.
+func _build_structure_field() -> void:
+	var total: int = _map_size * _map_size
+	_solid = PackedByteArray()
+	_solid.resize(total)
+	_door = PackedByteArray()
+	_door.resize(total)
+	_road = PackedByteArray()
+	_road.resize(total)
+	_taken = PackedByteArray()
+	_taken.resize(total)
+	if _map == null:
+		return
+	if village.warehouse.x >= 0:
+		var warehouse_cells: Array[Vector2i] = [village.warehouse]
+		_mark_structure(warehouse_cells, village.warehouse_door)
+	for index: int in range(village.house_count()):
+		_mark_structure(village.house_cells(index), village.house_door(index))
+	for index: int in range(village.build_count()):
+		_mark_structure(village.build_cells(index), village.build_door(index))
+	for index: int in range(village.road_count()):
+		var cell: Vector2i = village.road_at(index)
+		if _in_map(cell.x, cell.y):
+			_road[cell.y * _map_size + cell.x] = 1
+
+## Segna dentro le tabelle di navigazione (senza toccare il villaggio) le
+## caselle di una struttura e la sua porta.
+func _mark_structure(cells: Array[Vector2i], door: Vector2i) -> void:
+	for cell: Vector2i in cells:
+		if not _in_map(cell.x, cell.y):
+			continue
+		var index: int = cell.y * _map_size + cell.x
+		_solid[index] = 1
+		_taken[index] = 1
+	if _in_map(door.x, door.y):
+		var door_index: int = door.y * _map_size + door.x
+		_door[door_index] = 1
+		_taken[door_index] = 1
 
 ## Prepara la griglia di ricerca del cammino: la regione è la mappa intera, il
 ## movimento è a quattro direzioni (mai in diagonale, che taglierebbe gli angoli
-## dell'acqua) e ogni casella non calpestabile è solida. `update()` va chiamata
-## una volta sola, prima di marcare le caselle solide.
+## dell'acqua) e ogni casella non calpestabile o occupata da una struttura è
+## solida; le caselle strada costano meno, così il cammino le sceglie.
+## `update()` va chiamata una volta sola, prima di marcare le caselle solide.
 func _build_astar() -> void:
 	_astar = AStarGrid2D.new()
 	if _map == null or _map_size <= 0:
@@ -1807,8 +2529,11 @@ func _build_astar() -> void:
 	_astar.update()
 	for y: int in range(_map_size):
 		for x: int in range(_map_size):
+			var cell: int = y * _map_size + x
 			if not _walkable(x, y):
 				_astar.set_point_solid(Vector2i(x, y), true)
+			elif _road[cell] != 0:
+				_astar.set_point_weight_scale(Vector2i(x, y), _road_weight)
 
 ## Isola di terra della casella; -1 se la casella non è calpestabile.
 @warning_ignore("integer_division")
@@ -1998,4 +2723,27 @@ func _bind_params() -> void:
 	_house_max_distance = int(settings["house_max_distance"])
 	_house_build_days = int(settings["house_build_days"])
 	_narrow_strip_sides = int(settings["narrow_strip_closed_sides"])
+	_plaza_radius = maxi(0, int(settings["plaza_radius"]))
+	_house_gap = maxi(1, int(settings["house_gap"]))
+	_road_weight = clampf(float(settings["road_weight"]), 0.05, 1.0)
+	_bind_house_types(settings)
 	population.start_health = _health_initial
+
+## Copia la tabella dei tipi di casa nei campi caldi e nel villaggio (che ne ha
+## bisogno per calcolare ingombro e porta di ogni casa).
+func _bind_house_types(settings: Dictionary) -> void:
+	_type_names = PackedStringArray()
+	_type_cells = PackedInt32Array()
+	var types: Variant = settings.get("house_types", [])
+	if types is Array:
+		for entry: Variant in types:
+			if not (entry is Dictionary):
+				continue
+			var data: Dictionary = entry
+			var type_name: String = str(data.get("name", ""))
+			if type_name.is_empty():
+				continue
+			_type_names.append(type_name)
+			_type_cells.append(maxi(1, int(data.get("cells", 1))))
+	village.type_names = _type_names.duplicate()
+	village.type_cells = _type_cells.duplicate()

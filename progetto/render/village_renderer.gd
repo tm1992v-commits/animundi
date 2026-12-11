@@ -37,11 +37,8 @@ const HOUSE_SHEET_FOLDER: String = "res://assets/sprite/case/"
 const HOUSE_SHEETS: PackedStringArray = ["casa_legno", "casa_pietra", "casa_intonaco"]
 const HOUSE_SITE_SHEET: String = "casa_cantiere"
 const HOUSE_SPRITE_SCALE: float = 0.6
-## La casa si sceglie dalla casella con l'hash del terreno: la stessa casella dà
-## sempre la stessa casa, caselle diverse case diverse (niente caso, niente
-## rimescolamenti quando il villaggio si ridisegna).
-const SALT_HOUSE_SHEET: int = 7321
-const SALT_HOUSE_DIRECTION: int = 7322
+## La casa come sprite: tipo e direzione arrivano dal villaggio (li sceglie la
+## simulazione), quindi il disegno non decide niente.
 ## Di notte le case si scaldano di tono (le finestre accese delle case disegnate
 ## a mano non ci sono più: lo sprite è un'immagine sola).
 const HOUSE_NIGHT_TINT: Color = Color(1.0, 0.9, 0.68)
@@ -86,6 +83,11 @@ const CURSED_PATCH_Y: float = 9.0
 ## Lastricato della piazza: misura del quadretto e del bordo più scuro.
 const PAVING_INSET: float = 0.06
 const PAVING_RIM: float = 0.1
+## Strade: terra battuta chiara, come il lastricato ma più calda e senza bordo
+## netto; si disegnano sotto tutto il resto.
+const ROAD_INSET: float = 0.1
+const ROAD_LIGHT: Color = Color("#C9B48C")
+const ROAD_DARK: Color = Color("#B29C74")
 
 # --- colori (dall'esempio di stile) ----------------------------------------
 const PAVING_LIGHT: Color = Color("#D9D2C2")
@@ -223,9 +225,12 @@ func _signature_of() -> String:
 	parts.append("%d,%d" % [int(info["warehouse_x"]), int(info["warehouse_y"])])
 	parts.append("%d" % _stock_step(info))
 	parts.append("%d" % (1 if night else 0))
+	parts.append("roads:%d" % int(info.get("roads", 0)))
 	for house: Dictionary in life.houses():
-		parts.append("%d,%d,%d" % [int(house["x"]), int(house["y"]),
-				1 if bool(house["building"]) else 0])
+		parts.append("%d,%d,%d,%s,%d,%d,%d" % [int(house["x"]), int(house["y"]),
+				1 if bool(house["building"]) else 0, str(house.get("type", "")),
+				int(house.get("direction", 0)), int(house.get("cells", 1)),
+				int(house.get("door_x", -1))])
 	if belief != null:
 		for place: Dictionary in belief.places():
 			parts.append("place:%d:%s:%d:%d" % [int(place["id"]), str(place["kind"]),
@@ -244,6 +249,7 @@ func _rebuild() -> void:
 	rebuilds += 1
 	var per_chunk: Dictionary = {}
 	var per_chunk_cells: Dictionary = {}
+	_append_roads(per_chunk)
 	_append_plaza(per_chunk)
 	_append_warehouse(per_chunk)
 	_append_houses(per_chunk, per_chunk_cells)
@@ -295,18 +301,26 @@ func house_sheet_names() -> PackedStringArray:
 		nomi.append(str(_site_sheet["name"]))
 	return nomi
 
-## La casa scelta per la casella (x, y): nome del foglio, direzione (quale dei
-## quattro fotogrammi) e misura sullo schermo. La stessa casella dà sempre la
-## stessa casa; {} se i fogli non ci sono.
+## La casa che il villaggio ha su (x, y): nome del foglio, direzione (quale dei
+## fotogrammi del foglio) e misura sullo schermo. Il tipo e la direzione li
+## sceglie la simulazione e stanno nel villaggio: qui si leggono soltanto. {}
+## se su quella casella non c'è una casa o un cantiere.
 func house_choice(x: int, y: int) -> Dictionary:
-	var sheet: Dictionary = _house_sheet(x, y)
-	if sheet.is_empty():
+	if life == null:
 		return {}
-	return {
-		"sheet": str(sheet["name"]),
-		"direction": _stable_index(x, y, SALT_HOUSE_DIRECTION, int(sheet["dirs"])),
-		"size": Vector2(sheet["frame"]) * float(sheet["scale"]) * HOUSE_SPRITE_SCALE,
-	}
+	for house: Dictionary in life.houses():
+		if int(house["x"]) != x or int(house["y"]) != y:
+			continue
+		var sheet: Dictionary = _site_sheet if bool(house["building"]) \
+				else _house_sheet_named(str(house.get("type", "")))
+		if sheet.is_empty():
+			return {}
+		return {
+			"sheet": str(sheet["name"]),
+			"direction": int(house.get("direction", 0)),
+			"size": Vector2(sheet["frame"]) * float(sheet["scale"]) * HOUSE_SPRITE_SCALE,
+		}
+	return {}
 
 ## Il tono con cui si disegnano le case adesso: bianco di giorno (il colore del
 ## foglio), caldo di notte.
@@ -435,22 +449,37 @@ func _append_heap(per_chunk: Dictionary, chunk: int, base: Vector2,
 
 ## Le case abitate (una per casa finita) e i cantieri aperti: le case sono
 ## ritagli del foglio della fabbrica, i cantieri tengono la terra battuta e ci
-## mettono sopra la casa non finita.
+## mettono sopra la casa non finita. Tipo, direzione e ingombro (una casa di
+## pietra è lunga due caselle) arrivano dal villaggio: qui si legge e si disegna.
 func _append_houses(per_chunk: Dictionary, cells: Dictionary) -> void:
 	for house: Dictionary in life.houses():
 		var x: int = int(house["x"])
 		var y: int = int(house["y"])
-		var ground: Variant = _ground(x, y)
+		var direction: int = int(house.get("direction", 0))
+		var footprint: int = maxi(1, int(house.get("cells", 1)))
+		var ground: Variant = _footprint_ground(x, y, footprint, direction)
 		if ground == null:
 			continue
 		var building: bool = bool(house["building"])
 		if building:
-			_append_build_site(per_chunk, x, y)
-		var sheet: Dictionary = _site_sheet if building else _house_sheet(x, y)
+			_append_build_site(per_chunk, x, y, footprint, direction)
+		var sheet: Dictionary = _site_sheet if building \
+				else _house_sheet_named(str(house.get("type", "")))
 		if sheet.is_empty():
 			continue
-		var direction: int = _stable_index(x, y, SALT_HOUSE_DIRECTION, int(sheet["dirs"]))
 		_add_house_sprite(cells, map.chunk_of(x, y), x, y, ground, sheet, direction)
+
+## Il punto sullo schermo del centro dell'ingombro di una casa (una casella, o
+## due per la casa di pietra), all'altezza della casella più alta.
+func _footprint_ground(x: int, y: int, cells: int, direction: int) -> Variant:
+	var center: Vector2 = LifeVillage.footprint_center(Vector2i(x, y), cells, direction)
+	if map == null or not map.in_bounds(floori(center.x), floori(center.y)):
+		return null
+	var height: float = float(map.get_height(floori(center.x), floori(center.y)))
+	for cell: Vector2i in LifeVillage.footprint(Vector2i(x, y), cells, direction):
+		if map.in_bounds(cell.x, cell.y):
+			height = maxf(height, float(map.get_height(cell.x, cell.y)))
+	return Iso.tile_to_screen(center.x, center.y, height)
 
 ## Aggiunge una casa come ritaglio del foglio nel chunk `chunk`, con l'ancora
 ## dei piedi sul centro della casella. La scala è quella del JSON (una casella
@@ -495,19 +524,12 @@ static func _sprite_before(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["depth"]) < float(b["depth"])
 	return int(a["x"]) < int(b["x"])
 
-## Il foglio della casa della casella (x, y): lo sceglie la casella, quindi è
-## sempre lo stesso; {} se i fogli non ci sono.
-func _house_sheet(x: int, y: int) -> Dictionary:
-	if _house_sheets.is_empty():
-		return {}
-	return _house_sheets[_stable_index(x, y, SALT_HOUSE_SHEET, _house_sheets.size())]
-
-## Un indice stabile fra 0 e `quanti - 1` ricavato dalla casella e da un sale:
-## niente caso, così due disegni dello stesso villaggio sono identici.
-static func _stable_index(x: int, y: int, sale: int, quanti: int) -> int:
-	if quanti <= 0:
-		return 0
-	return clampi(int(TerrainPalette.hash01(x, y, sale) * float(quanti)), 0, quanti - 1)
+## Il foglio della casa di quel tipo ({} se non è fra quelli caricati).
+func _house_sheet_named(type_name: String) -> Dictionary:
+	for sheet: Dictionary in _house_sheets:
+		if str(sheet["name"]) == type_name:
+			return sheet
+	return {}
 
 ## Carica i fogli delle case (JSON + PNG) dalla cartella del gioco. Il PNG si
 ## legge come file e non dal sistema di importazione: così il disegno funziona
@@ -564,10 +586,36 @@ func _read_house_sheet(nome: String) -> Dictionary:
 		"cells": cells,
 	}
 
-## Cantiere: la terra battuta della casella, sotto la casa non finita.
-func _append_build_site(per_chunk: Dictionary, x: int, y: int) -> void:
-	var z: float = float(map.get_height(x, y))
-	_add_tile(per_chunk, map.chunk_of(x, y), x, y, z, SITE_INSET, 1.0 - SITE_INSET, SITE_DIRT)
+## Cantiere: la terra battuta di tutte le caselle prenotate, sotto la casa non
+## finita.
+func _append_build_site(per_chunk: Dictionary, x: int, y: int, cells: int,
+		direction: int) -> void:
+	for cell: Vector2i in LifeVillage.footprint(Vector2i(x, y), cells, direction):
+		if map == null or not map.in_bounds(cell.x, cell.y):
+			continue
+		var z: float = float(map.get_height(cell.x, cell.y))
+		_add_tile(per_chunk, map.chunk_of(cell.x, cell.y), cell.x, cell.y, z, SITE_INSET,
+				1.0 - SITE_INSET, SITE_DIRT)
+
+## Le strade: terra battuta chiara sotto la piazza, le case e i cantieri, nello
+## stile del lastricato ma senza bordo (nessun nodo per casella: finiscono nelle
+## mesh dei chunk come tutto il resto).
+func _append_roads(per_chunk: Dictionary) -> void:
+	if life == null or map == null:
+		return
+	var plaza: Dictionary = life.village_info()
+	var plaza_x: int = int(plaza["plaza_x"])
+	var plaza_y: int = int(plaza["plaza_y"])
+	for cell: Vector2i in life.road_cells():
+		if not map.in_bounds(cell.x, cell.y):
+			continue
+		if absi(cell.x - plaza_x) <= PLAZA_RADIUS and absi(cell.y - plaza_y) <= PLAZA_RADIUS:
+			continue
+		var z: float = float(map.get_height(cell.x, cell.y))
+		_add_tile(per_chunk, map.chunk_of(cell.x, cell.y), cell.x, cell.y, z, ROAD_INSET,
+				1.0 - ROAD_INSET, ROAD_LIGHT)
+		_add_tile(per_chunk, map.chunk_of(cell.x, cell.y), cell.x, cell.y, z, ROAD_INSET,
+				ROAD_INSET + 0.12, ROAD_DARK)
 
 ## I luoghi sacri e maledetti vivi, nella fascia di profondità del villaggio (sotto
 ## le persone): un segno sobrio per ciascuno, costruito con gli stessi poligoni

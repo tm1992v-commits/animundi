@@ -506,7 +506,10 @@ func _house_text(info: Dictionary) -> String:
 	var house: int = int(info.get("house", -1))
 	if house < 0:
 		return tr("card_no_house")
-	return tr("card_house") % (house + 1)
+	var text: String = tr("card_house") % (house + 1)
+	if bool(info.get("indoors", false)):
+		text = "%s · %s" % [text, tr("card_at_home")]
+	return text
 
 ## Famiglia: un pulsante per ogni parente vivo o morto, che apre la sua scheda.
 ## Si rifà solo quando cambia davvero chi c'è.

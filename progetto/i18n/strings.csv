@@ -85,6 +85,7 @@ card_social,Vita sociale,Social life
 card_action,Sta facendo: %s,Doing: %s
 card_house,Casa %d,House %d
 card_no_house,Senza casa,No house
+card_at_home,In casa,At home
 card_pregnant,Aspetta un figlio fra %d giorni,Expecting a child in %d days
 card_family,Famiglia,Family
 card_parents,Genitori,Parents

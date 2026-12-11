@@ -100,7 +100,7 @@ const ALL_KEYS: PackedStringArray = [
 	"memory_heard_punishment",
 	"card_age", "card_alive_m", "card_alive_f", "card_dead_m", "card_dead_f",
 	"card_health", "card_hunger", "card_energy", "card_social", "card_action",
-	"card_house", "card_no_house", "card_pregnant", "card_family", "card_parents",
+	"card_house", "card_no_house", "card_at_home", "card_pregnant", "card_family", "card_parents",
 	"card_partner", "card_children", "card_siblings", "card_biography",
 	"card_no_biography", "card_powers", "card_follow", "card_follow_stop", "card_close",
 	"card_belief", "card_faith", "card_fear", "card_no_memory",

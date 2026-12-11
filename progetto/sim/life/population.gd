@@ -81,6 +81,9 @@ var path_step: PackedInt32Array = PackedInt32Array()
 ## giorno a cui si riferisce la lista: a ogni nuova giornata si riparte vuoti.
 var blocked: Array[PackedInt32Array] = []
 var blocked_day: PackedInt32Array = PackedInt32Array()
+## 1 se la persona è dentro casa (arrivata alla porta e a dormire): chi è dentro
+## non si disegna per strada.
+var indoors: PackedByteArray = PackedByteArray()
 
 ## Salute con cui nasce una persona nuova (dal JSON della vita).
 var start_health: float = 1.0
@@ -127,6 +130,7 @@ func add_person(p_first_name: String, p_surname: String, p_sex: int, p_birth_tic
 	path_step.append(0)
 	blocked.append(PackedInt32Array())
 	blocked_day.append(-1)
+	indoors.append(0)
 	return id
 
 ## Vero se l'id esiste ed è di una persona viva.
@@ -190,6 +194,7 @@ func set_dead(id: int, tick: int, cause: int) -> int:
 	path_step[id] = 0
 	blocked[id] = PackedInt32Array()
 	blocked_day[id] = -1
+	indoors[id] = 0
 	partner[id] = -1
 	if freed_partner >= 0:
 		partner[freed_partner] = -1
@@ -344,6 +349,7 @@ func to_dict() -> Dictionary:
 		"path_step": path_step.duplicate(),
 		"blocked": _lists_table(blocked),
 		"blocked_day": blocked_day.duplicate(),
+		"indoors": indoors.duplicate(),
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -378,6 +384,7 @@ func from_dict(d: Dictionary) -> void:
 	path_step = _fit_int_table(d.get("path_step", null), count(), 0)
 	blocked = _lists_from(d.get("blocked", null), count())
 	blocked_day = _fit_int_table(d.get("blocked_day", null), count(), -1)
+	indoors = _fit_byte_table(d.get("indoors", null), count(), 0)
 
 ## Tabella PackedInt32Array salvata; accetta anche un Array semplice e, se il
 ## valore manca o è del tipo sbagliato, restituisce una tabella vuota.
@@ -426,6 +433,39 @@ static func _fit_int_table(saved: Variant, total: int, filler: int) -> PackedInt
 	if table.size() == total:
 		return table
 	var fitted: PackedInt32Array = PackedInt32Array()
+	fitted.resize(total)
+	fitted.fill(filler)
+	var shared: int = mini(total, table.size())
+	for index: int in range(shared):
+		fitted[index] = table[index]
+	return fitted
+
+## Tabella di stringhe salvata e allineata a `total` voci: quelle che mancano
+## restano vuote, così l'indice resta la casa (o il cantiere).
+static func _string_table(saved: Variant, total: int) -> PackedStringArray:
+	var result: PackedStringArray = PackedStringArray()
+	if saved is PackedStringArray:
+		result = (saved as PackedStringArray).duplicate()
+	elif saved is Array:
+		for value: Variant in saved:
+			result.append(str(value))
+	if result.size() == total:
+		return result
+	var fitted: PackedStringArray = PackedStringArray()
+	fitted.resize(total)
+	fitted.fill("")
+	var shared: int = mini(total, result.size())
+	for index: int in range(shared):
+		fitted[index] = result[index]
+	return fitted
+
+## Tabella di byte allineata a `total` voci, con lo stesso riempimento delle
+## altre tabelle.
+static func _fit_byte_table(saved: Variant, total: int, filler: int) -> PackedByteArray:
+	var table: PackedByteArray = _byte_table(saved)
+	if table.size() == total:
+		return table
+	var fitted: PackedByteArray = PackedByteArray()
 	fitted.resize(total)
 	fitted.fill(filler)
 	var shared: int = mini(total, table.size())
