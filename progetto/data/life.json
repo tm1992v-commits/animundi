@@ -18,7 +18,8 @@
     "narrow_strip_closed_sides": 2,
     "plaza_radius": 1,
     "house_gap": 1,
-    "road_weight": 0.45,
+    "road_weight": 1.0,
+    "ground_weight": 1.0,
     "house_types": [
       {"name": "casa_legno", "cells": 1},
       {"name": "casa_pietra", "cells": 2},

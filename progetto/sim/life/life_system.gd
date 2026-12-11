@@ -79,7 +79,8 @@ const DEFAULT_PARAMS: Dictionary = {
 		"narrow_strip_closed_sides": 2,
 		"plaza_radius": 1,
 		"house_gap": 1,
-		"road_weight": 0.45,
+		"road_weight": 1.0,
+		"ground_weight": 1.0,
 		"house_types": [
 			{"name": "casa_legno", "cells": 1},
 			{"name": "casa_pietra", "cells": 2},
@@ -220,6 +221,13 @@ var _nav_event_id: int = 0
 ## Quante ricerche del cammino ha fatto il blocco: solo una misura per il banco
 ## di prova, non entra nello stato salvato.
 var path_searches: int = 0
+## Quante volte una coppia non ha trovato posto per una casa nuova: solo una
+## misura per il banco di prova, non entra nello stato salvato.
+var house_spot_failures: int = 0
+## Versione delle strutture del villaggio: sale a ogni struttura nuova (o quando
+## la navigazione viene rifatta). I cammini più vecchi vanno ricalcolati.
+var structures_version: int = 0
+
 
 ## Contatori della cronaca.
 var _births: int = 0
@@ -233,7 +241,10 @@ var _scarcity: float = 0.0
 ## è solo una scorciatoia, il risultato della ricerca è sempre lo stesso).
 var _food_cache: Dictionary = {}
 var _food_cache_day: int = -1
-
+## Pianta «lontana» conosciuta per blocco e isola (il ripiego quando vicino non
+## c'è più cibo). Come la memoria delle persone, fa parte dello stato: si salva,
+## così una ricarica non cambia la scelta.
+var _far_food_cache: Dictionary = {}
 ## Parametri caldi, copiati dal dizionario per non cercarli a ogni tick.
 var _hunger_decay: float = 0.0
 var _energy_decay: float = 0.0
@@ -307,9 +318,11 @@ var _narrow_strip_sides: int = 2
 var _plaza_radius: int = 1
 ## Caselle libere minime fra una struttura e l'altra.
 var _house_gap: int = 1
-## Peso delle caselle strada nella ricerca del cammino: meno di uno, così la
-## gente preferisce le strade e si formano vie riconoscibili.
-var _road_weight: float = 0.45
+## Peso delle caselle nella ricerca del cammino: le strade costano meno della
+## terra, così la gente le preferisce e si formano vie riconoscibili. Nessun peso
+## sotto uno: l'euristica Manhattan resta ammissibile e i percorsi minimi.
+var _road_weight: float = 1.0
+var _ground_weight: float = 1.6
 ## Tipi di casa e loro ingombro, copiati da `data/life.json`.
 var _type_names: PackedStringArray = PackedStringArray()
 var _type_cells: PackedInt32Array = PackedInt32Array()
@@ -713,6 +726,8 @@ func to_dict() -> Dictionary:
 	return {
 		"last_tick": last_tick,
 		"scarcity": _scarcity,
+		"structures_version": structures_version,
+		"far_food": _far_food_cache.duplicate(),
 		"births": _births,
 		"couples_formed": _couples_formed,
 		"deaths_by_cause": _deaths_by_cause.duplicate(),
@@ -730,6 +745,11 @@ func to_dict() -> Dictionary:
 func from_dict(d: Dictionary) -> void:
 	last_tick = int(d.get("last_tick", 0))
 	_scarcity = float(d.get("scarcity", 0.0))
+	structures_version = int(d.get("structures_version", 0))
+	_far_food_cache = {}
+	var far_food: Variant = d.get("far_food", {})
+	if far_food is Dictionary:
+		_far_food_cache = far_food
 	_births = int(d.get("births", 0))
 	_couples_formed = int(d.get("couples_formed", 0))
 	_deaths_by_cause = LifePopulation._int_table(d.get("deaths_by_cause", null))
@@ -863,7 +883,8 @@ func _collect_here(id: int) -> void:
 		var plant: int = _nature.find_nearest_food(pop.pos_x[id], pop.pos_y[id], 0)
 		if plant >= 0:
 			var room: int = _carry_capacity - int(pop.carried_food[id])
-			pop.carried_food[id] = int(pop.carried_food[id]) + _nature.harvest(plant, room)
+			var taken: int = _nature.harvest(plant, room)
+			pop.carried_food[id] = int(pop.carried_food[id]) + taken
 	if int(pop.carried_food[id]) > 0:
 		if not _set_goal(id, LifePopulation.ACTION_COLLECT,
 				village.warehouse_door.x, village.warehouse_door.y):
@@ -1084,7 +1105,6 @@ func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 		_food_cache.clear()
 		_food_cache_day = day
 	var component: int = _component_at(x, y)
-	var anchor: Vector2i = _block_anchor(x, y, component)
 	var key: Vector2i = Vector2i((y / _food_block) * _map_size + (x / _food_block), component)
 	if _food_cache.has(key):
 		var shared: int = int(_food_cache[key])
@@ -1094,10 +1114,30 @@ func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 			population.food_spot[id] = shared
 			population.food_spot_day[id] = day
 			return shared
+	var anchor: Vector2i = _block_anchor(x, y, component)
 	var plant: int = _search_food_from(anchor.x, anchor.y, -1)
+	if plant < 0:
+		plant = _far_food_spot(anchor.x, anchor.y, component)
 	_food_cache[key] = plant
 	population.food_spot[id] = plant
 	population.food_spot_day[id] = day
+	return plant
+
+## Ripiego quando vicino non c'è più cibo: la pianta con cibo più vicina che si
+## può davvero raggiungere a piedi sull'isola. La ricerca costa (guarda tutte le
+## piante), quindi si mette da parte per blocco e isola; se la pianta ricordata è
+## stata raccolta si cerca di nuovo.
+@warning_ignore("integer_division")
+func _far_food_spot(x: int, y: int, component: int) -> int:
+	if _nature == null:
+		return -1
+	var key: Vector2i = Vector2i((y / _food_block) * _map_size + (x / _food_block), component)
+	if _far_food_cache.has(key):
+		var far: int = int(_far_food_cache[key])
+		if far < 0 or _plant_usable(far):
+			return far
+	var plant: int = _nearest_food_outside(x, y, _max_walk, component)
+	_far_food_cache[key] = plant
 	return plant
 
 ## Vero se la pianta ha ancora cibo e non sta dentro una struttura: una casa
@@ -1107,8 +1147,7 @@ func _plant_usable(index: int) -> bool:
 		return false
 	if int(_nature.plant_food[index]) <= 0:
 		return false
-	var position: Vector2i = _nature.plant_position(index)
-	return _walkable(position.x, position.y)
+	return _walkable(int(_nature.plant_x[index]), int(_nature.plant_y[index]))
 
 ## La prima casella calpestabile del blocco di `_food_block` caselle su cui sta
 ## (x, y), nella stessa isola della persona: l'ancora della ricerca del cibo,
@@ -1207,11 +1246,16 @@ func _clear_goal(id: int) -> void:
 
 ## L'acqua non si calpesta, nemmeno le lingue di terra strette (vedi
 ## _build_navigation) e nemmeno una casella occupata da una struttura; fuori
-## mappa non si va.
+## mappa non si va. È la funzione più chiamata del blocco: qui il controllo del
+## terreno è scritto per esteso invece di passare da `_terrain_walkable`.
 func _walkable(x: int, y: int) -> bool:
-	if not _terrain_walkable(x, y):
+	if _map == null or x < 0 or y < 0 or x >= _map_size or y >= _map_size:
 		return false
 	var cell: int = y * _map_size + x
+	if int(_map.biome[cell]) == TerrainMap.BIOME_WATER:
+		return false
+	if _safe[cell] == 0:
+		return false
 	if cell < _solid.size() and _solid[cell] != 0:
 		return false
 	return true
@@ -1290,23 +1334,19 @@ func _set_goal(id: int, action_id: int, x: int, y: int) -> bool:
 	return _plot_route(id, x, y)
 
 ## Vero se il cammino salvato porta ancora all'obiettivo passando per la casella
-## dove la persona si trova adesso e non attraversa nessuna struttura nuova:
-## allora un altro A* sarebbe sprecato.
+## dove la persona si trova adesso e il villaggio non è cambiato da quando è stato
+## calcolato (una casa nuova lo invalida): allora un altro A* sarebbe sprecato.
 func _route_usable(id: int, x: int, y: int) -> bool:
 	var pop: LifePopulation = population
+	if int(pop.route_version[id]) != structures_version:
+		return false
 	var route: PackedInt32Array = pop.path[id]
 	var step: int = int(pop.path_step[id])
 	if step <= 0 or step >= route.size():
 		return false
 	if route[route.size() - 1] != y * _map_size + x:
 		return false
-	if route[step - 1] != int(pop.pos_y[id]) * _map_size + int(pop.pos_x[id]):
-		return false
-	for index: int in range(step, route.size()):
-		var cell: int = route[index]
-		if cell >= 0 and cell < _solid.size() and _solid[cell] != 0:
-			return false
-	return true
+	return route[step - 1] == int(pop.pos_y[id]) * _map_size + int(pop.pos_x[id])
 
 ## Calcola il cammino dalla casella attuale all'obiettivo e lo salva per la
 ## persona (indici di casella, più l'indice del primo passo). Falso, con
@@ -1320,6 +1360,15 @@ func _plot_route(id: int, x: int, y: int) -> bool:
 	if not _in_map(from_x, from_y) or not _in_map(x, y) or _astar == null:
 		_note_unreachable(id, x, y)
 		return false
+	if from_x == x and from_y == y:
+		# Già sul posto (succede alla porta di casa o del magazzino): il cammino è
+		# la casella stessa, e non serve nessuna ricerca. Senza questo caso la
+		# persona si segnava l'obiettivo come irraggiungibile per tutta la giornata.
+		var here: PackedInt32Array = PackedInt32Array([from_y * _map_size + from_x])
+		pop.path[id] = here
+		pop.path_step[id] = 1
+		pop.route_version[id] = structures_version
+		return true
 	var points: Array[Vector2i] = _astar.get_id_path(Vector2i(from_x, from_y), Vector2i(x, y))
 	path_searches += 1
 	if points.is_empty():
@@ -1332,6 +1381,7 @@ func _plot_route(id: int, x: int, y: int) -> bool:
 		route[index] = point.y * _map_size + point.x
 	pop.path[id] = route
 	pop.path_step[id] = 1
+	pop.route_version[id] = structures_version
 	return true
 
 ## Obiettivo irraggiungibile: si rinuncia e lo si ricorda per oggi, così la
@@ -1529,8 +1579,15 @@ func _couple_up(world: World, first: int, second: int, tick_now: int,
 		population.house[first] = house
 		population.house[second] = house
 	else:
+		# Il villaggio cresce: se l'anello vicino alla piazza è pieno si cerca più
+		# lontano (10, 20, 40 caselle), sempre senza caso. Così le coppie trovano
+		# terra anche dopo l'anno 30 e le case nuove seguono le strade.
 		var place: Dictionary = _find_house_spot(village.plaza, _house_min_distance,
 				_house_max_distance)
+		var reach: int = _house_max_distance
+		while place.is_empty() and reach < _house_max_distance * 4:
+			reach *= 2
+			place = _find_house_spot(village.plaza, reach >> 1, reach)
 		if not place.is_empty():
 			var spot: Vector2i = Vector2i(int(place["x"]), int(place["y"]))
 			var door: Vector2i = Vector2i(int(place["door_x"]), int(place["door_y"]))
@@ -1543,6 +1600,8 @@ func _couple_up(world: World, first: int, second: int, tick_now: int,
 			data["building"] = true
 			data["x"] = spot.x
 			data["y"] = spot.y
+		else:
+			house_spot_failures += 1
 	world.events.add(tick_now, EVENT_COUPLE, first, data)
 
 ## Porta al mondo un neonato: nasce in casa, prende il cognome del padre e
@@ -2134,6 +2193,7 @@ func _apply_structure(cells: Array[Vector2i], door: Vector2i) -> void:
 			_door[door_index] = 1
 		if door_index < _taken.size():
 			_taken[door_index] = 1
+	structures_version += 1
 	_displace_people(cells, door)
 
 ## Chi sta su una casella diventata solida va sulla porta della struttura.
@@ -2257,6 +2317,7 @@ func _ensure_village() -> void:
 	if doors_changed:
 		_build_structure_field()
 		_build_astar()
+		structures_version += 1
 	var has_structures: bool = village.house_count() > 0 or village.build_count() > 0 \
 			or village.warehouse.x >= 0
 	if has_structures and village.road_count() == 0:
@@ -2534,6 +2595,8 @@ func _build_astar() -> void:
 				_astar.set_point_solid(Vector2i(x, y), true)
 			elif _road[cell] != 0:
 				_astar.set_point_weight_scale(Vector2i(x, y), _road_weight)
+			else:
+				_astar.set_point_weight_scale(Vector2i(x, y), _ground_weight)
 
 ## Isola di terra della casella; -1 se la casella non è calpestabile.
 @warning_ignore("integer_division")
@@ -2725,7 +2788,8 @@ func _bind_params() -> void:
 	_narrow_strip_sides = int(settings["narrow_strip_closed_sides"])
 	_plaza_radius = maxi(0, int(settings["plaza_radius"]))
 	_house_gap = maxi(1, int(settings["house_gap"]))
-	_road_weight = clampf(float(settings["road_weight"]), 0.05, 1.0)
+	_road_weight = clampf(float(settings["road_weight"]), 1.0, 8.0)
+	_ground_weight = maxf(_road_weight, float(settings.get("ground_weight", 1.6)))
 	_bind_house_types(settings)
 	population.start_health = _health_initial
 

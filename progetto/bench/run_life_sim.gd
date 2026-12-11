@@ -41,9 +41,10 @@ func _run() -> int:
 	print("# seme %d, %d anni, mappa %dx%d, fondazione in %d,%d"
 			% [seed_value, years, terrain.map.size, terrain.map.size,
 			life.village.plaza.x, life.village.plaza.y])
-	print("anno;vivi;nascite;fame;sfinimento;vecchiaia;malattia;divino;coppie;case;cibo;cibo_min;cibo_max;ricerche;ms_anno")
+	print("anno;vivi;nascite;fame;sfinimento;vecchiaia;malattia;divino;coppie;case;cibo;cibo_min;cibo_max;ricerche;ms_anno;cantieri;senza_casa;rifiutati")
 	var previous: Dictionary = life.stats()
 	var previous_searches: int = life.path_searches
+	var previous_refused: int = life.house_spot_failures
 	var total_searches: int = 0
 	var total_started: int = Time.get_ticks_usec()
 	for year: int in range(1, years + 1):
@@ -74,12 +75,27 @@ func _run() -> int:
 		row.append(str(highest_stock))
 		row.append(str(searches))
 		row.append("%.1f" % elapsed_ms)
+		row.append(str(life.village.build_count()))
+		row.append(str(_couples_without_house(life)))
+		row.append(str(life.house_spot_failures - previous_refused))
+		previous_refused = life.house_spot_failures
 		print(";".join(row))
 		previous = current
 	var total_ms: float = float(Time.get_ticks_usec() - total_started) / 1000.0
 	_print_summary(world, life, total_ms, years)
 	_print_path_cost(life, terrain, nature, total_searches, years)
 	return 0
+
+## Quante coppie vive non hanno ancora una casa (abitano con i genitori).
+func _couples_without_house(life: LifeSystem) -> int:
+	var total: int = 0
+	for id: int in life.alive_ids():
+		var partner: int = int(life.population.partner[id])
+		if partner <= id:
+			continue
+		if int(life.population.house[id]) < 0 or int(life.population.house[partner]) < 0:
+			total += 1
+	return total
 
 ## Costo di una ricerca del cammino: si misura su una griglia di prova identica a
 ## quella del blocco vita (regione = mappa, caselle non calpestabili solide) e su
@@ -101,10 +117,10 @@ func _print_path_cost(life: LifeSystem, terrain: TerrainSystem, nature: NatureSy
 			if not life._walkable(x, y):
 				grid.set_point_solid(Vector2i(x, y), true)
 	var build_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
-	var warehouse: Vector2i = life.village.warehouse
+	var warehouse: Vector2i = life.village.warehouse_door
 	var starts: Array[Vector2i] = []
 	for house: Dictionary in life.houses():
-		starts.append(Vector2i(int(house["x"]), int(house["y"])))
+		starts.append(Vector2i(int(house["door_x"]), int(house["door_y"])))
 	starts.append(life.village.plaza)
 	var plant_count: int = nature.plant_count()
 	var stride: int = maxi(1, plant_count / 200)

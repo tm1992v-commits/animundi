@@ -198,6 +198,18 @@ func test_two_equal_runs_give_the_same_village() -> void:
 	assert_eq(first_life.population.to_dict(), second_life.population.to_dict(),
 			"stesse persone, anche «dentro casa»")
 
+## Il villaggio dei primi giorni non patisce la fame: a 12 giorni (seme 12345) il
+## magazzino ha almeno 1600 di cibo, come prima delle case solide. È il numero
+## con cui si controlla che la raccolta renda abbastanza.
+func test_twelve_days_of_food_in_the_warehouse() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	world.run(WorldClock.TICKS_PER_DAY * 12)
+	assert_true(life.village.stock >= 1600,
+			"dopo 12 giorni il magazzino ha almeno 1600 di cibo (%d)" % life.village.stock)
+	assert_eq(life.alive_count(), 24, "in dodici giorni non muore nessuno")
+	assert_true(life.road_cells().size() > 0, "le strade ci sono già")
+
 ## Chi è dentro casa non si disegna per strada: il renderer legge il dato.
 func test_people_indoors_are_not_drawn() -> void:
 	var runner: SimulationRunner = SimulationRunner.new()

@@ -84,6 +84,9 @@ var blocked_day: PackedInt32Array = PackedInt32Array()
 ## 1 se la persona è dentro casa (arrivata alla porta e a dormire): chi è dentro
 ## non si disegna per strada.
 var indoors: PackedByteArray = PackedByteArray()
+## Versione delle strutture a cui appartiene il cammino salvato: se il villaggio
+## cambia (una casa nuova) il cammino va rifatto, altrimenti è ancora buono.
+var route_version: PackedInt32Array = PackedInt32Array()
 
 ## Salute con cui nasce una persona nuova (dal JSON della vita).
 var start_health: float = 1.0
@@ -131,6 +134,7 @@ func add_person(p_first_name: String, p_surname: String, p_sex: int, p_birth_tic
 	blocked.append(PackedInt32Array())
 	blocked_day.append(-1)
 	indoors.append(0)
+	route_version.append(0)
 	return id
 
 ## Vero se l'id esiste ed è di una persona viva.
@@ -350,6 +354,7 @@ func to_dict() -> Dictionary:
 		"blocked": _lists_table(blocked),
 		"blocked_day": blocked_day.duplicate(),
 		"indoors": indoors.duplicate(),
+		"route_version": route_version.duplicate(),
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -385,6 +390,7 @@ func from_dict(d: Dictionary) -> void:
 	blocked = _lists_from(d.get("blocked", null), count())
 	blocked_day = _fit_int_table(d.get("blocked_day", null), count(), -1)
 	indoors = _fit_byte_table(d.get("indoors", null), count(), 0)
+	route_version = _fit_int_table(d.get("route_version", null), count(), 0)
 
 ## Tabella PackedInt32Array salvata; accetta anche un Array semplice e, se il
 ## valore manca o è del tipo sbagliato, restituisce una tabella vuota.
