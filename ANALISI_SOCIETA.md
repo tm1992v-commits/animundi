@@ -173,3 +173,26 @@ la visione (fino alle guerre) richiede mesi di lavoro a tempo perso.
 1. Approvi la strategia: prototipo S1 → S2 → S3, poi l'espansione in quell'ordine?
 2. Gli 8 assi della personalità al posto dei 12 tratti?
 3. Il secondo popolo «aggregato» nel prototipo, invece di un secondo villaggio completo?
+
+---
+
+## 9. Codice aperto trovato (ricerca dell'11/12, agente `ricercatore-fonti`) e proposta
+Le licenze vengono dall'API di GitHub: prima di copiare anche una sola riga, si legge il file LICENSE vero e si
+aggiunge una riga in `COPYRIGHT.md`.
+
+| Progetto | Licenza | Uso proposto | Per quale passo |
+|---|---|---|---|
+| [TDRS](https://github.com/ShiJbey/TDRS) (C#) | MIT | **studiare**: rapporti guidati dai tratti, il più vicino a ciò che serve | S1b |
+| [Neighborly](https://github.com/ShiJbey/neighborly) (Python) | MIT | studiare: eventi di vita, tratti, storie emergenti | S1b, S2 |
+| [Talk of the Town](https://github.com/james-owen-ryan/talktown) (Python) | MIT | studiare: memoria imperfetta, voci, pettegolezzi (simile ai nostri racconti dei miracoli) | S2 (testimoni) |
+| [Minerva](https://github.com/ShiJbey/minerva) (Python) | BSD-3 (dal README) | studiare: dinastie, matrimoni, famiglie e territori | espansione |
+| [Unciv](https://github.com/yairm210/Unciv) (Kotlin) | MPL-2.0 | studiare: opinioni tra civiltà fatte di «motivi» che calano col tempo | S3 |
+| [Freeciv](https://github.com/freeciv/freeciv) (C) | GPL-2.0-or-later | studiare: trattati | dopo S3 |
+| [Tracery](https://github.com/galaxykate/tracery) (JS) | Apache-2.0 | **portare in GDScript**: frasi varie per la Cronaca (IT/EN) | S2 |
+| [Praxish](https://github.com/mkremins/praxish), [RePraxis](https://github.com/ShiJbey/RePraxis) | MIT | studiare: «pratiche sociali» (come in Versu) | più avanti |
+| Beehave (MIT), LimboAI (MIT), Utility AI Pennycook (MIT) | MIT | **non usare in `sim/`**: lavorano con un nodo per personaggio, mentre la nostra simulazione è a tabelle, senza nodi, e deve girare `--headless` con migliaia di persone; LimboAI è un binario C++ (problemi su Raspberry). Il nostro Utility AI c'è già | — |
+| Ensemble/CiF (BSD a 4 clausole), Felt (senza licenza), Versu (codice mai pubblicato), Cataclysm DDA (CC BY-SA 3.0), Relationship Web Lite (proprietario), grafica di 0 A.D. (CC BY-SA 3.0) | — | **esclusi** (si possono leggere solo i loro articoli scientifici) | — |
+
+**Conclusione:** non esiste un addon Godot già pronto per la simulazione sociale. La strada migliore è riscrivere in
+GDScript, nel nostro formato a tabelle, le idee migliori di TDRS, Neighborly, Talk of the Town e Unciv, e portare
+Tracery per i testi. Così il codice resta leggero, deterministico e tutto AGPL.
