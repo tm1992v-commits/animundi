@@ -20,7 +20,9 @@ extends Node2D
 ## foto mostra un villaggio già vissuto), con `--select=nearest` si apre la
 ## scheda della persona viva più vicina alla piazza, con `--panel=chronicle` o
 ## `--panel=book` il pannello della cronaca o del Libro degli interventi e con
-## `--lang=it` o `--lang=en` la lingua di quella foto.
+## `--lang=it` o `--lang=en` la lingua di quella foto. `--scroll=belief` porta
+## la scheda sulla sezione «credenze» (che sugli schermi bassi sta sotto la
+## piega): serve alle foto, non al gioco.
 ##
 ## Con `--miracles=gift:N` (o `--miracles=punishment:N`) il mondo riceve, prima
 ## di `--days`, N miracoli uno al giorno su persone vive in ordine di id: N
@@ -45,6 +47,13 @@ const ARG_SELECT: String = "--select="
 const ARG_PANEL: String = "--panel="
 const ARG_LANG: String = "--lang="
 const ARG_ZOOM: String = "--zoom="
+## Solo in modalità foto: `--scroll=belief` porta la scheda della persona sulla
+## sezione «credenze», che a 480×320 sta sotto la piega.
+const ARG_SCROLL: String = "--scroll="
+const SCROLL_BELIEF: String = "belief"
+## Fotogrammi di attesa prima di scorrere la scheda: prima la disposizione deve
+## essere calcolata.
+const SCROLL_FRAMES: int = 5
 const SELECT_NEAREST: String = "nearest"
 const PANEL_CHRONICLE: String = "chronicle"
 const PANEL_BOOK: String = "book"
@@ -97,6 +106,8 @@ var _panel_mode: String = ""
 var _lang: String = ""
 ## Zoom chiesto con `--zoom` (0 = quello d'apertura).
 var _zoom: float = 0.0
+## Vero se la foto deve mostrare la sezione «credenze» della scheda.
+var _scroll_belief: bool = false
 ## Misura di finestra chiesta con `--size`; (0, 0) = quella del progetto.
 var _window_size: Vector2i = Vector2i.ZERO
 ## Vero se ha senso l'anteprima della casella sotto il mouse: su uno schermo a
@@ -153,6 +164,7 @@ func _ready() -> void:
 	hud.follow_requested.connect(_on_follow_requested)
 	hud.person_opened.connect(_on_person_opened)
 	hud.person_closed.connect(_on_person_closed)
+	hud.place_chosen.connect(_on_place_chosen)
 	runner.world_replaced.connect(_on_world_replaced)
 	_apply_select()
 	_apply_photo_panel()
@@ -164,8 +176,16 @@ func _process(_delta: float) -> void:
 	if _screenshot_path.is_empty():
 		return
 	_screenshot_frames += 1
+	if _scroll_belief and _screenshot_frames >= SCROLL_FRAMES:
+		_show_belief_in_card()
 	if _screenshot_frames >= SCREENSHOT_FRAMES:
 		_save_screenshot()
+
+## Porta la scheda aperta sulla sezione «credenze» (solo modalità foto).
+func _show_belief_in_card() -> void:
+	if hud == null or hud.card == null or not hud.card.is_open():
+		return
+	hud.card.scroll_to_belief()
 
 ## Anteprima della casella sotto il mouse, letta (mai scritta) dalla mappa.
 func _update_hovered_cell() -> void:
@@ -213,6 +233,20 @@ func _on_tapped(screen_point: Vector2) -> void:
 		return
 	var map: TerrainMap = runner.terrain.map
 	hud.show_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
+
+## La Cronaca ha chiesto di vedere un luogo: la camera ci va sopra (e i pannelli
+## si chiudono, così la mappa si vede).
+func _on_place_chosen(x: int, y: int) -> void:
+	if camera == null or runner == null or runner.terrain == null or runner.terrain.map == null:
+		return
+	var map: TerrainMap = runner.terrain.map
+	if not map.in_bounds(x, y):
+		return
+	_stop_following()
+	if hud != null:
+		hud.close_panels()
+		hud.hide_cell()
+	camera.position = Iso.cell_center_to_screen(x, y, float(map.get_height(x, y)))
 
 ## Mondo nuovo: si rifanno le mesh, la luce e l'inquadratura; la casella scelta,
 ## la persona scelta e l'inseguimento non esistono più.
@@ -335,6 +369,9 @@ func _read_arguments() -> void:
 			_lang = language_from(argument.trim_prefix(ARG_LANG))
 		elif argument.begins_with(ARG_ZOOM):
 			_zoom = zoom_from(argument.trim_prefix(ARG_ZOOM))
+		elif argument.begins_with(ARG_SCROLL):
+			_scroll_belief = argument.trim_prefix(ARG_SCROLL).strip_edges().to_lower() \
+					== SCROLL_BELIEF
 
 ## Legge `--miracles=tipo:numero` e riempie `_miracle_mode`/`_miracle_count`.
 func _read_miracles(text: String) -> void:

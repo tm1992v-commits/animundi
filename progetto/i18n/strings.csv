@@ -51,6 +51,14 @@ chron_founded,Il villaggio è fondato con %d persone · %s,The village is founde
 chron_divine_heal,Un intervento divino guarisce %s · %s,A divine intervention heals %s · %s
 chron_divine_harm,Un intervento divino ferisce %s · %s,A divine intervention harms %s · %s
 chron_divine_kill,Un intervento divino elimina %s · %s,A divine intervention kills %s · %s
+chron_forgotten_heal,Nessuno ricorda più la guarigione di %s · %s,No one remembers the healing of %s any more · %s
+chron_forgotten_harm,Nessuno ricorda più la punizione di %s · %s,No one remembers the punishment of %s any more · %s
+chron_place_born_sacred_near,Nasce un luogo sacro vicino alla piazza · %s,A sacred place is born near the square · %s
+chron_place_born_cursed_near,Nasce un luogo maledetto vicino alla piazza · %s,A cursed place is born near the square · %s
+chron_place_born_sacred_far,"Nasce un luogo sacro in (%d, %d) · %s","A sacred place is born at (%d, %d) · %s"
+chron_place_born_cursed_far,"Nasce un luogo maledetto in (%d, %d) · %s","A cursed place is born at (%d, %d) · %s"
+chron_place_faded_sacred,"Svanisce il luogo sacro in (%d, %d) · %s","The sacred place at (%d, %d) fades · %s"
+chron_place_faded_cursed,"Svanisce il luogo maledetto in (%d, %d) · %s","The cursed place at (%d, %d) fades · %s"
 chronicle_title,Cronaca,Chronicle
 chronicle_empty,La cronaca è ancora vuota,The chronicle is still empty
 book_title,Libro degli interventi,Book of interventions
@@ -63,6 +71,8 @@ book_health_death,Salute %d%% → morte,Health %d%% → death
 book_death_consequence,Conseguenza: morte di %s,Consequence: death of %s
 book_later_title,Conseguenze successive,Later consequences
 book_coming_soon,in arrivo,coming soon
+book_seen_by,visto da %d · lo ricordano oggi %d,seen by %d · %d remember it today
+book_forgotten,dimenticato (anno %d),forgotten (year %d)
 card_age,Età %d anni,Age %d
 card_alive_m,Vivo,Alive
 card_alive_f,Viva,Alive
@@ -83,6 +93,14 @@ card_children,Figli,Children
 card_siblings,Fratelli,Siblings
 card_biography,Biografia,Biography
 card_no_biography,Nessuna storia per ora,No story yet
+card_belief,Cosa pensa di te,What they think of you
+card_faith,Fede,Faith
+card_fear,Paura,Fear
+card_no_memory,Non ha mai visto un tuo intervento,Never saw one of your interventions
+memory_seen_gift,"Ha visto: guarigione di %s, anno %d","Saw: healing of %s, year %d"
+memory_heard_gift,"Ha sentito dire: guarigione di %s, anno %d","Heard: healing of %s, year %d"
+memory_seen_punishment,"Ha visto: punizione di %s, anno %d","Saw: punishment of %s, year %d"
+memory_heard_punishment,"Ha sentito dire: punizione di %s, anno %d","Heard: punishment of %s, year %d"
 card_powers,Poteri,Powers
 card_follow,Segui,Follow
 card_follow_stop,Non seguire,Stop following
@@ -112,6 +130,16 @@ hud_outside,Fuori mappa,Off map
 hud_hover,"Casella (%d, %d) · %s · altezza %d","Cell (%d, %d) · %s · height %d"
 hud_cell,"Casella (%d, %d)","Cell (%d, %d)"
 hud_cell_detail,%s · altezza %d,%s · height %d
+hud_mood_love,"Il villaggio ti ama (fede %d %%, paura %d %%)","The village loves you (faith %d %%, fear %d %%)"
+hud_mood_fear,"Il villaggio ti teme (fede %d %%, paura %d %%)","The village fears you (faith %d %%, fear %d %%)"
+hud_mood_both,"Il villaggio ti venera e ti teme (fede %d %%, paura %d %%)","The village worships and fears you (faith %d %%, fear %d %%)"
+hud_mood_none,Il villaggio non ti conosce,The village does not know you
+hud_mood_short_love,♥ ama,♥ loved
+hud_mood_short_fear,! teme,! feared
+hud_mood_short_both,♥! venera,♥! worships
+hud_mood_short_none,– estraneo,– unknown
+hud_cell_place_sacred,"Luogo sacro, nato nell'anno %d: qui si ricordano %d doni","Sacred place, born in year %d: %d gifts are remembered here"
+hud_cell_place_cursed,"Luogo maledetto, nato nell'anno %d: qui si ricordano %d punizioni","Cursed place, born in year %d: %d punishments are remembered here"
 toast_heal,Hai guarito %s: salute %d %% → %d %%,You healed %s: health %d %% → %d %%
 toast_harm,Hai ferito %s: salute %d %% → %d %%,You wounded %s: health %d %% → %d %%
 toast_kill,Hai eliminato %s,You ended the life of %s

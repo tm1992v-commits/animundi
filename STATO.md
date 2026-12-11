@@ -35,6 +35,9 @@
   «sentito dire» più debole), ricordi che sbiadiscono (~2 anni) e muoiono coi morti, evento `miracle_forgotten`,
   una riga per miracolo (tabelle limitate). **208/208 test**. Prova di Opus: 10 anni con 40 miracoli, 2 semi ripetuti
   → stessa storia; i racconti avvengono (fino a 10 ricordi «sentiti»). Costo misurato da DeepSeek: ~+9 % di CPU.
+- 11/12: compito 5d (DeepSeek ha finito i passi senza rapporto; verificato da Opus): scheda persona con Fede/Paura e
+  ricordi, Libro con «visto da N · lo ricordano oggi M», Cronaca con oblio e luoghi, umore del villaggio in alto.
+  **245/245 test**, clic vero 36/36 ×2, foto controllate a 480×320/800×480/1280×720.
 - 11/12: compito 5e: poteri visibili e cliccabili (vedi sotto). **234/234 test**.
 - 11/12: compito 5c (DeepSeek Flash, rivisto da Opus): luoghi sacri (pietre chiare + fiamma) e maledetti (macchia
   viola + pietre scure), nascono con ≥2 miracoli vicini e svaniscono col ricordo; comando `life_avoid_area`: si
@@ -46,7 +49,10 @@
   salute 100 % → 65 %»), effetti grandi in pixel di schermo, un tick solo se in pausa. Prova con clic vero:
   `godot --path progetto -s res://tests/check_power_click.gd` (36 controlli, finestra e headless). Da vedere con
   Carmelo: Elimina a 1280×720 è ancora poco visibile; Ferisci forse troppo pieno.
-- **Miracoli ricordati:** 5a, 5b, 5c fatti (11/12). Prossimo: **5d** interfaccia
+- **Miracoli ricordati: 5a-5d fatti (11/12).** Da controllare: in modalità foto la data in alto resta «giorno 1» dopo
+  `--days=12` (forse `--hour` riporta l'orologio al giorno 1); un bimbo di 2 anni ha fede 87 % (età minima?).
+  Dopo: `CONTRIBUTING.md` + issue facili + GIF nel README (Carmelo 11/12), prova sprite di una persona (da
+  confermare). Vecchia nota sul 5d
   (scheda persona con fede/paura/ricordi, Libro degli interventi con testimoni e «quanti ricordano», Cronaca con
   `miracle_witnessed`/`miracle_forgotten`, umore del villaggio). Da regolare dopo le prove: fede e paura salgono
   in fretta (3 doni ≈ 0,9) e calano piano. Funzioni pronte per il 5d: `miracle_info`, `miracles`, `faith_of`,

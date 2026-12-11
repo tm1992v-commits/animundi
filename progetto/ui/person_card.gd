@@ -50,6 +50,15 @@ const BAR_KEYS: PackedStringArray = [
 	"card_health", "card_hunger", "card_energy", "card_social",
 ]
 const BAR_COLORS: Array[Color] = [HEALTH_COLOR, HUNGER_COLOR, ENERGY_COLOR, SOCIAL_COLOR]
+## Fede e paura verso il giocatore: colori diversi da quelli dei bisogni (oro
+## caldo e rosso fragola), così si capisce a colpo d'occhio che sono un'altra
+## cosa.
+const FAITH_COLOR: Color = Color(1.0, 0.92, 0.55)
+const FEAR_COLOR: Color = Color(0.92, 0.35, 0.55)
+const BELIEF_BAR_KEYS: PackedStringArray = ["card_faith", "card_fear"]
+const BELIEF_BAR_COLORS: Array[Color] = [FAITH_COLOR, FEAR_COLOR]
+## Colonna dei pallini della forza, alla destra di ogni ricordo.
+const DOTS_COLUMN: float = 62.0
 ## Valore di `_structure_person` quando non c'è nessuna struttura costruita.
 const NOT_BUILT: int = -2
 
@@ -86,6 +95,14 @@ var _follow_row: HBoxContainer = null
 var _follow_button: Button = null
 var _kill_question: Label = null
 var _kill_row: HBoxContainer = null
+## Sezione «credenze»: due barre (fede e paura) e fino a `UIText.MEMORY_LIMIT`
+## righe di ricordi con i pallini della forza. Le righe ci sono sempre (nascoste
+## quando non servono), così un aggiornamento non ricostruisce niente.
+var _belief_section: VBoxContainer = null
+var _belief_rows: Array[Dictionary] = []
+## Una riga per ricordo: testo a sinistra (va a capo) e pallini a destra.
+var _memory_rows: Array[Dictionary] = []
+var _no_memory_label: Label = null
 var _house_label: Label = null
 var _family_section: VBoxContainer = null
 var _bio_title: Label = null
@@ -140,6 +157,14 @@ func set_person(id: int) -> void:
 func is_open() -> bool:
 	return person_id >= 0
 
+## Porta sotto gli occhi la sezione «credenze». Serve alla modalità foto, che
+## deve poter mostrare anche quello che sta sotto la piega della scheda (a
+## 480×320 la sezione sta sotto i poteri e non ci sta tutta).
+func scroll_to_belief() -> void:
+	if _scroll == null or _belief_section == null:
+		return
+	_scroll.scroll_vertical = maxi(int(_belief_section.position.y), 0)
+
 ## Segnala che la camera sta (o non sta) seguendo questa persona.
 func set_following(value: bool) -> void:
 	if following == value:
@@ -160,7 +185,11 @@ func refresh(force: bool = false) -> void:
 		return
 	if _needs_structure():
 		_build_structure()
-	var signature: String = _signature_of(info)
+	var belief: BeliefSystem = UIText.belief_of(world)
+	var faith: float = 0.0 if belief == null else belief.faith_of(person_id)
+	var fear: float = 0.0 if belief == null else belief.fear_of(person_id)
+	var memories: Array[Dictionary] = UIText.memory_entries(world, life, person_id, belief)
+	var signature: String = _signature_of(info, faith, fear, memories)
 	if not force and signature == _last_signature:
 		return
 	_last_signature = signature
@@ -188,12 +217,18 @@ func refresh(force: bool = false) -> void:
 		},
 		"biography": _texts(entries),
 		"biography_keys": _keys(entries),
+		"faith": faith,
+		"fear": fear,
+		"memories": _memory_texts(memories),
+		"memory_dots": _memory_dots(memories),
+		"memory_keys": _keys(memories),
+		"no_memory": str(tr("card_no_memory")) if memories.is_empty() else "",
 		"powers": alive,
 		"pending_kill": _pending_kill,
 		"following": following,
 		"title": _title.text,
 	}
-	_update_values(info, female, alive, entries)
+	_update_values(info, female, alive, entries, faith, fear, memories)
 
 ## Fotografia di quello che la scheda mostra: serve ai test e a chi vuole
 ## leggere senza guardare.
@@ -270,6 +305,10 @@ func _reset_empty() -> void:
 	_structure_scale = -1.0
 	_family_signature = ""
 	_bar_rows.clear()
+	_belief_rows.clear()
+	_memory_rows.clear()
+	_belief_section = null
+	_no_memory_label = null
 	_last = {}
 	_last_signature = ""
 
@@ -291,6 +330,7 @@ func _build_structure() -> void:
 	_action_label = make_label("")
 	_body.add_child(_action_label)
 	_build_powers()
+	_build_belief()
 	_house_label = make_label("")
 	_body.add_child(_house_label)
 	_family_section = make_box(false)
@@ -348,11 +388,51 @@ func _build_powers() -> void:
 	_powers_section.add_child(_kill_row)
 	_body.add_child(_powers_section)
 
+## Sezione «credenze», subito sotto i poteri: fede e paura come barre, poi i
+## ricordi dal più forte con i pallini della forza. Le righe dei ricordi sono
+## sempre `UIText.MEMORY_LIMIT` (nascoste se non servono): un aggiornamento
+## cambia solo i testi, non i pezzi.
+func _build_belief() -> void:
+	_belief_section = make_box(false)
+	_belief_section.add_child(make_label(tr("card_belief"), Role.SMALL, DIM_COLOR))
+	_belief_rows.clear()
+	for index: int in range(BELIEF_BAR_KEYS.size()):
+		var row: HBoxContainer = make_box(true)
+		var name_label: Label = make_label(tr(BELIEF_BAR_KEYS[index]), Role.BODY)
+		name_label.custom_minimum_size = Vector2(NAME_COLUMN * ui_scale, 0.0)
+		row.add_child(name_label)
+		var bar: ProgressBar = make_bar(BELIEF_BAR_COLORS[index])
+		row.add_child(bar)
+		var percent_label: Label = make_label("0%", Role.SMALL, DIM_COLOR)
+		percent_label.custom_minimum_size = Vector2(PERCENT_COLUMN * ui_scale, 0.0)
+		percent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(percent_label)
+		_belief_section.add_child(row)
+		_belief_rows.append({"bar": bar, "percent": percent_label})
+	_memory_rows.clear()
+	for _index: int in range(UIText.MEMORY_LIMIT):
+		var row: HBoxContainer = make_box(true)
+		var memory_label: Label = make_label("", Role.SMALL)
+		memory_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		memory_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(memory_label)
+		var dots_label: Label = make_label("", Role.SMALL, DIM_COLOR)
+		dots_label.custom_minimum_size = Vector2(DOTS_COLUMN * ui_scale, 0.0)
+		dots_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(dots_label)
+		row.visible = false
+		_belief_section.add_child(row)
+		_memory_rows.append({"row": row, "text": memory_label, "dots": dots_label})
+	_no_memory_label = make_label(tr("card_no_memory"), Role.SMALL, DIM_COLOR)
+	_belief_section.add_child(_no_memory_label)
+	_body.add_child(_belief_section)
+
 # --- valori ------------------------------------------------------------------
 
 ## Mette i valori del mondo dentro i pezzi che ci sono già.
 func _update_values(info: Dictionary, female: bool, alive: bool,
-		entries: Array[Dictionary]) -> void:
+		entries: Array[Dictionary], faith: float, fear: float,
+		memories: Array[Dictionary]) -> void:
 	var state_key: String = UIText.gendered("card_alive" if alive else "card_dead", female)
 	_status_label.text = "%s · %s · %s" % [
 		tr("card_age") % int(info.get("age_years", 0)),
@@ -366,6 +446,7 @@ func _update_values(info: Dictionary, female: bool, alive: bool,
 	_action_label.text = tr("card_action") % UIText.action_name(
 			int(info.get("action_id", 0)))
 	_update_powers(info, alive)
+	_update_belief(faith, fear, memories)
 	_house_label.text = _house_text(info)
 	_update_family(info)
 	_bio_text.visible = not entries.is_empty()
@@ -387,6 +468,27 @@ func _update_bars(info: Dictionary) -> void:
 		var label: Label = _bar_rows[index]["percent"] as Label
 		bar.value = float(percent)
 		label.text = "%d%%" % percent
+
+## Fede e paura (0-100 %) e i ricordi, dal più forte. Si aggiornano soltanto i
+## valori: le righe dei ricordi sono sempre le stesse e si accendono o spengono.
+func _update_belief(faith: float, fear: float, memories: Array[Dictionary]) -> void:
+	var values: PackedFloat32Array = PackedFloat32Array([faith, fear])
+	for index: int in range(_belief_rows.size()):
+		var percent_value: int = UIText.percent(values[index])
+		var bar: ProgressBar = _belief_rows[index]["bar"] as ProgressBar
+		var label: Label = _belief_rows[index]["percent"] as Label
+		bar.value = float(percent_value)
+		label.text = "%d%%" % percent_value
+	for index: int in range(_memory_rows.size()):
+		var entry: Dictionary = _memory_rows[index]
+		var row: HBoxContainer = entry["row"] as HBoxContainer
+		row.visible = index < memories.size()
+		if not row.visible:
+			continue
+		var memory: Dictionary = memories[index]
+		(entry["text"] as Label).text = str(memory.get("text", ""))
+		(entry["dots"] as Label).text = str(memory.get("dots", ""))
+	_no_memory_label.visible = memories.is_empty()
 
 ## Poteri e «Segui»: spenti per i morti, la domanda di conferma solo mentre
 ## aspetta una risposta.
@@ -511,11 +613,26 @@ func _keys(entries: Array[Dictionary]) -> PackedStringArray:
 		keys.append(str(entry.get("key", "")))
 	return keys
 
+## Testi e pallini dei ricordi, per la fotografia dei test.
+func _memory_texts(memories: Array[Dictionary]) -> PackedStringArray:
+	return _texts(memories)
+
+func _memory_dots(memories: Array[Dictionary]) -> PackedStringArray:
+	var dots: PackedStringArray = PackedStringArray()
+	for memory: Dictionary in memories:
+		dots.append(str(memory.get("dots", "")))
+	return dots
+
 ## Impronta di quello che la scheda mostra: se non cambia, non si rimette
 ## nemmeno un valore.
-func _signature_of(info: Dictionary) -> String:
+func _signature_of(info: Dictionary, faith: float, fear: float,
+		memories: Array[Dictionary]) -> String:
 	var events: int = 0 if world == null else world.events.count()
-	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s" % [
+	var memory_signature: String = ""
+	for memory: Dictionary in memories:
+		memory_signature += "%d:%.2f," % [int(memory.get("event_id", 0)),
+				float(memory.get("strength", 0.0))]
+	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%d|%d|%s" % [
 		person_id,
 		events,
 		int(info.get("age_years", 0)),
@@ -528,6 +645,9 @@ func _signature_of(info: Dictionary) -> String:
 		"1" if following else "0",
 		"1" if _pending_kill else "0",
 		"1" if bool(info.get("pregnant", false)) else "0",
+		UIText.percent(faith),
+		UIText.percent(fear),
+		memory_signature,
 	]
 
 # --- comandi dei pulsanti ----------------------------------------------------

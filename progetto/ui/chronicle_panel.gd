@@ -8,11 +8,18 @@ extends UIPanel
 ##   chi e la conseguenza diretta. In fondo la sezione «Conseguenze successive»,
 ##   per ora vuota con la nota «in arrivo».
 ##
-## I nomi sono toccabili: aprono la scheda di quella persona. Tutto si legge dal
-## registro degli eventi del mondo; il pannello non cambia niente.
+## I nomi sono toccabili: aprono la scheda di quella persona. Le voci dei luoghi
+## (nascita e fine di un luogo sacro o maledetto) portano la casella: toccarle
+## chiede di portare lì la camera (`place_chosen`). Tutto si legge dal registro
+## degli eventi del mondo; il pannello non cambia niente.
 
 signal closed
 signal person_chosen(person: int)
+## Il giocatore ha toccato la voce di un luogo: la camera vada su (x, y).
+signal place_chosen(x: int, y: int)
+
+## Prefisso dei collegamenti che portano a una casella invece che a una persona.
+const PLACE_PREFIX: String = "place:"
 
 const MODE_CHRONICLE: String = "chronicle"
 const MODE_BOOK: String = "book"
@@ -122,8 +129,12 @@ func _bbcode() -> String:
 	for entry: Dictionary in _rows:
 		var text: String = _escape(str(entry.get("text", "")))
 		var person: int = int(entry.get("person", -1))
+		var x: int = int(entry.get("x", -1))
+		var y: int = int(entry.get("y", -1))
 		if person >= 0:
 			blocks.append("[url=%d]%s[/url]" % [person, text])
+		elif x >= 0 and y >= 0:
+			blocks.append("[url=%s%d,%d]%s[/url]" % [PLACE_PREFIX, x, y, text])
 		else:
 			blocks.append(text)
 	return "\n\n".join(blocks)
@@ -137,6 +148,12 @@ func _on_close_pressed() -> void:
 
 func _on_meta_clicked(meta: Variant) -> void:
 	var text: String = str(meta)
+	if text.begins_with(PLACE_PREFIX):
+		var coords: PackedStringArray = text.trim_prefix(PLACE_PREFIX).split(",")
+		if coords.size() == 2 and coords[0].strip_edges().is_valid_int() \
+				and coords[1].strip_edges().is_valid_int():
+			place_chosen.emit(int(coords[0]), int(coords[1]))
+		return
 	if not text.is_valid_int():
 		return
 	person_chosen.emit(int(text))

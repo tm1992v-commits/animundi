@@ -40,6 +40,9 @@ signal follow_requested(person: int)
 signal person_opened(person: int)
 ## La scheda della persona si è chiusa.
 signal person_closed
+## Il giocatore ha toccato la voce di un luogo nella Cronaca: la camera vada
+## sulla casella (x, y).
+signal place_chosen(x: int, y: int)
 
 const MARGIN: float = 12.0
 const FONT_SIZE: float = 17.0
@@ -114,6 +117,9 @@ var _toast_room: float = -1.0
 var _info_panel: PanelContainer
 var _info_label: Label
 var _stats_label: Label
+## Riga dell'umore del villaggio (fede e paura): nella barra normale sta sotto
+## le statistiche, in quella compatta è la terza riga della data.
+var _mood_label: Label
 var _speed_buttons: Array[Button] = []
 var _world_panel: PanelContainer
 var _seed_label: Label
@@ -217,10 +223,34 @@ func show_cell(cell: Vector2i, biome_id: int, height: int) -> void:
 	if cell.x < 0 or cell.y < 0 or biome_id < 0:
 		hide_cell()
 		return
-	_cell_label.text = tr("hud_cell") % [cell.x, cell.y] + "\n" \
+	var text: String = tr("hud_cell") % [cell.x, cell.y] + "\n" \
 			+ tr("hud_cell_detail") % [UIText.biome_name(biome_id), height]
+	var place_line: String = UIText.place_line(_belief(), _place_at(cell.x, cell.y))
+	if not place_line.is_empty():
+		text += "\n" + place_line
+	_cell_label.text = text
 	_cell_visible = true
 	_show_mode_panels()
+
+## Testo del pannello della casella scelta (per i test).
+func cell_text() -> String:
+	return _cell_label.text if _cell_label != null else ""
+
+## Riga dell'umore del villaggio come si vede adesso (per i test).
+func mood_text() -> String:
+	if runner == null or runner.belief == null:
+		return ""
+	var mood: Dictionary = runner.belief.village_mood()
+	return UIText.mood_text(mood, compact)
+
+## Il blocco «credenze» del mondo (null se non c'è ancora).
+func _belief() -> BeliefSystem:
+	return null if runner == null else runner.belief
+
+## Il luogo vivo che copre quella casella ({} se non è un luogo).
+func _place_at(x: int, y: int) -> Dictionary:
+	var belief: BeliefSystem = _belief()
+	return {} if belief == null else belief.place_at(x, y)
 
 ## Chiude il pannello della casella scelta (pulsante «×»).
 func hide_cell() -> void:
@@ -385,8 +415,10 @@ func _build_normal_panels() -> void:
 	var info_box: VBoxContainer = _make_box(false)
 	_info_label = _make_label()
 	_stats_label = _make_label()
+	_mood_label = _make_label()
 	info_box.add_child(_info_label)
 	info_box.add_child(_stats_label)
+	info_box.add_child(_mood_label)
 	info_box.add_child(_make_speed_buttons())
 	_info_panel.add_child(info_box)
 	add_child(_info_panel)
@@ -478,6 +510,7 @@ func _build_dialogs() -> void:
 	chronicle.name = "ChroniclePanel"
 	chronicle.closed.connect(close_panels)
 	chronicle.person_chosen.connect(show_person)
+	chronicle.place_chosen.connect(_on_place_chosen)
 	add_child(chronicle)
 	_panels.append(chronicle)
 	card.visible = false
@@ -541,6 +574,8 @@ func _refresh() -> void:
 	var stats: String = tr("hud_stats") % [int(info.get("population", 0)),
 			int(info.get("stock", 0))]
 	_hover_label.text = _hovered_text
+	var mood_short: String = "" if runner.belief == null \
+			else UIText.mood_text(runner.belief.village_mood(), true)
 	if compact:
 		_compact_label.text = tr("hud_compact_date") % [
 			clock.year() + 1,
@@ -549,6 +584,8 @@ func _refresh() -> void:
 			clock.hour(),
 			minute % WorldClock.MINUTES_PER_HOUR,
 		] + "\n" + stats
+		if not mood_short.is_empty():
+			_compact_label.text += "\n" + mood_short
 		_pause_button.text = PLAY_GLYPH if runner.speed == 0 else PAUSE_GLYPH
 		_speed_cycle_button.text = _speed_text(_resume_speed())
 		_menu_seed_label.text = tr("hud_seed") % runner.world_seed
@@ -566,6 +603,8 @@ func _refresh() -> void:
 		]
 		_stats_label.text = stats + " · " + tr("hud_speed_line") % [
 			_speed_text(runner.speed), real_text, Engine.get_frames_per_second()]
+		_mood_label.text = "" if runner.belief == null \
+				else UIText.mood_text(runner.belief.village_mood(), false)
 		_seed_label.text = tr("hud_seed") % runner.world_seed
 	if runner.speed != _shown_speed:
 		_shown_speed = runner.speed
@@ -732,6 +771,11 @@ func _on_language_pressed(code: String) -> void:
 
 func _on_person_closed() -> void:
 	hide_person()
+
+## La Cronaca ha chiesto la camera su un luogo: si passa la richiesta a chi
+## possiede la camera (la scena principale).
+func _on_place_chosen(x: int, y: int) -> void:
+	place_chosen.emit(x, y)
 
 ## Un potere è stato usato: col mondo fermo si fa **un solo** tick, come se il
 ## tempo fosse andato avanti di dieci minuti, così l'effetto si vede subito
