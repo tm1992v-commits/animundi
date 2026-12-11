@@ -48,6 +48,25 @@ bosco di pini nostri in 3D, collina, roccia).
   diverso dal gioco di oggi: da decidere se tenerlo.
 - **Gli alberi a punta nostri in 3D** stanno bene accanto ai pezzi Kenney.
 
+## Meno squadrato (Carmelo 11/12: «mi sembra tutto troppo quadrato»)
+Il quadrato viene dalla disposizione, non dai modelli. Provato in `prova_dislivelli_kenney.py … morbido`, foto
+`docs/prototipi/mondo_kenney_dislivelli_morbido.png` e confronto `mondo_kenney_prima_dopo_morbido.png`:
+1. **Angoli esterni smussati.** Dove i due vicini di lato e quello in diagonale sono più bassi, la casella usa il
+   blocco diagonale Kenney (`cliff_blockDiagonal_*`, che taglia l'angolo +x +y; ruotato di 90° per gli altri tre)
+   schiacciato a un quarto d'altezza. Coste e terrazze diventano frastagliate e oblique. Nel catalogo sono 4
+   rotazioni per tipo di fianco, prerese come le altre piastrelle.
+2. **Niente righe fra le caselle.** Le piastrelle si rendono senza contorno sui lati interni; il contorno resta
+   solo sulla sagoma dei fianchi. Nella prova il terreno è unito in un solo pezzo. Effetto collaterale: le terrazze
+   si leggono un po' meno, dai fianchi ma non più da una linea sul bordo. Nel 9b si può provare una linea chiara
+   solo sul bordo in cima ai fianchi.
+3. **Decorazioni fuori griglia.** Erba alta, cespugli, fiori e rocce sono spostati fino a mezza casella, anche a
+   cavallo dei bordi. Nel gioco la posizione esce dall'hash della casella, come oggi.
+4. **Sentieri e strade curvi.** Nella prova c'è un sentiero di pietre libere lungo una curva. Nel gioco le strade
+   del 7c seguono già i cammini: con i pezzi `ground_pathBend/Corner/Split` scelti dalla maschera dei 4 vicini
+   vengono curve. Lo stesso vale per i fiumi (`ground_riverBend/Corner`).
+5. **Ancora da provare:** case con direzioni diverse (il 7c le orienta già verso la strada) e campi di misure
+   diverse, quando la simulazione avrà i campi. Una parte di blocchi resta: è lo stile Kenney.
+
 ## Tre strade possibili, e quale consiglio
 | Strada | Com'è | Pro | Contro |
 |---|---|---|---|

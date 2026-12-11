@@ -4,7 +4,11 @@ Mare, riva di sabbia, prato, bosco di pini nostri, collina e roccia, fino a 7 gr
 Ogni gradino del gioco = un quarto di blocco Kenney (`cliff_blockQuarter_*`, alto 0,25).
 Le caselle sono una pila di quarti di blocco: è il modo in cui il gioco le comporrà con le piastrelle prerese.
 
-Uso: blender -b --factory-startup --disable-autoexec --python prova_dislivelli_kenney.py -- OUT.png [lato_px]
+Uso: blender -b --factory-startup --disable-autoexec --python prova_dislivelli_kenney.py -- OUT.png [lato_px] [morbido]
+
+Con «morbido» (meno squadrato, idee di Carmelo 11/12): angoli esterni di terrazze e coste smussati coi blocchi
+diagonali Kenney schiacciati a un quarto, terreno unito in un solo pezzo (niente righe fra le caselle), sentiero
+di pietre curvo e decorazioni sparse fuori griglia, anche a cavallo dei bordi.
 """
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
@@ -16,6 +20,7 @@ import stile_animundi as stile
 args = sys.argv[sys.argv.index("--") + 1:]
 OUT = args[0]
 LATO = int(args[1]) if len(args) > 1 else 1600
+MORBIDO = len(args) > 2 and args[2] == "morbido"
 NAT = os.path.join(FAB, "sorgenti/kenney/kenney_nature-kit/Models/GLTF format")
 GRADINO = 0.25
 rng = random.Random(9)
@@ -48,9 +53,10 @@ def importa(nome):
             c.parent = mappa[o.parent]
     return [c for o, c in mappa.items() if o.parent not in mappa]
 
-def metti(nome, x, y, z=0.0, gradi=0.0, scala=1.0, materiale=None):
+def metti(nome, x, y, z=0.0, gradi=0.0, scala=1.0, materiale=None, scala_z=1.0):
     radici = importa(nome)
-    m = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(gradi), 4, "Z") @ Matrix.Scale(scala, 4)
+    m = (Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(gradi), 4, "Z") @ Matrix.Scale(scala, 4)
+         @ Matrix.Diagonal((1.0, 1.0, scala_z, 1.0)))
     for r in radici:
         r.matrix_world = m @ r.matrix_world
         if materiale:
@@ -87,18 +93,39 @@ COLLINA = materiale("grass_collina", (0.56, 0.67, 0.41))
 ROCCIA = materiale("grass_roccia", (0.55, 0.53, 0.49))
 ACQUA = materiale("acqua", (0.23, 0.50, 0.75))
 
+terreno = []
+if MORBIDO:   # una sola lastra di mare sotto tutta l'isola: niente righe e niente buchi lungo le coste smussate
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(W / 2 - 0.5, H / 2 - 0.5, -0.08))
+    bpy.context.object.scale = (W, H, 1)
+    bpy.context.object.data.materials.append(ACQUA)
+# angolo (dx, dy) da smussare -> rotazione del blocco diagonale Kenney (che taglia l'angolo +x +y)
+ROT_ANGOLO = {(1, 1): 0, (-1, 1): 90, (-1, -1): 180, (1, -1): 270}
+def quota_smusso(x, y, h):
+    """Angolo esterno: i due vicini di lato e quello in diagonale sono più bassi -> (angolo, quota sotto cui non si taglia)."""
+    for (dx, dy) in ROT_ANGOLO:
+        a, b, c = alt.get((x + dx, y), -1), alt.get((x, y + dy), -1), alt.get((x + dx, y + dy), -1)
+        if a < h and b < h and c < h:
+            return (dx, dy), max(a, b, c, 0)
+    return None, h
 for (x, y), h in alt.items():
     b = bioma(h)
     if b == "acqua":
         # `ground_riverTile` è una pozza sul prato, non mare aperto: il mare è una lastra d'acqua nostra
-        bpy.ops.mesh.primitive_plane_add(size=1.0, location=(x, y, -0.08))
-        bpy.context.object.data.materials.append(ACQUA)
+        if not MORBIDO:
+            bpy.ops.mesh.primitive_plane_add(size=1.0, location=(x, y, -0.08))
+            bpy.context.object.data.materials.append(ACQUA)
         continue
     top_mat = {"sabbia": SABBIA, "collina": COLLINA, "roccia": ROCCIA}.get(b)
     # pila di quarti di blocco: terra rossiccia («rock») sotto il prato, pietra grigia («stone») in alto
+    angolo, sotto = quota_smusso(x, y, h) if MORBIDO else (None, h)
     for livello in range(h):
-        pezzo = "cliff_blockQuarter_stone" if h >= 6 else "cliff_blockQuarter_rock"
-        metti(pezzo, x, y, livello * GRADINO, 0, 1.0, top_mat)
+        tipo = "stone" if h >= 6 else "rock"
+        if angolo and livello >= sotto:
+            # blocco diagonale alto 1 schiacciato a un quarto: da -0,05..0,95 a -0,05..0,20
+            terreno += metti("cliff_blockDiagonal_" + tipo, x, y, livello * GRADINO - 0.0375,
+                             ROT_ANGOLO[angolo], 1.0, top_mat, 0.25)
+        else:
+            terreno += metti("cliff_blockQuarter_" + tipo, x, y, livello * GRADINO, 0, 1.0, top_mat)
 
 # --- decorazioni: pini nostri (3D, come la prova piatta), rocce Kenney, cespugli e fiori
 verdi = [materiale("pino_a", (0.10, 0.30, 0.10)), materiale("pino_b", (0.13, 0.36, 0.12)),
@@ -116,7 +143,12 @@ def pino(x, y, z, h):
 for (x, y), h in alt.items():
     b = bioma(h)
     z = h * GRADINO - 0.05
-    j = (rng.uniform(-0.15, 0.15), rng.uniform(-0.15, 0.15))
+    sp = 0.45 if MORBIDO else 0.15
+    j = (rng.uniform(-sp, sp), rng.uniform(-sp, sp))
+    if MORBIDO and b in ("prato", "bosco", "collina") and rng.random() < 0.5:
+        # ciuffi d'erba e cespugli in più, anche a cavallo del bordo fra due caselle
+        metti(rng.choice(["grass_large", "grass_leafs", "grass_leafsLarge", "plant_bushSmall", "grass"]),
+              x + rng.uniform(-0.5, 0.5), y + rng.uniform(-0.5, 0.5), z, rng.uniform(0, 360), rng.uniform(0.7, 1.2))
     if b == "bosco" and rng.random() < 0.75:
         pino(x + j[0], y + j[1], z, rng.uniform(0.8, 1.1))
     elif b == "prato" and rng.random() < 0.3:
@@ -128,6 +160,26 @@ for (x, y), h in alt.items():
         metti(rng.choice(["rock_tallB", "rock_largeC", "stone_tallA"]), x, y, z, rng.uniform(0, 360), 0.7)
     elif b == "sabbia" and rng.random() < 0.12:
         metti("stone_smallFlatA", x + j[0], y + j[1], z, rng.uniform(0, 360))
+
+if MORBIDO:
+    # sentiero di pietre che sale curvo dalla spiaggia al bosco (pezzi liberi, non legati alla griglia)
+    t = 0.0
+    while t < 1.0:
+        px = 2.5 + t * 8.5 + 1.4 * math.sin(t * 5.0)
+        py = 3.0 + t * 7.0 - 1.0 * math.sin(t * 4.0)
+        h = alt.get((int(round(px)), int(round(py))), 0)
+        if h > 0:
+            metti(rng.choice(["path_stone", "stone_smallFlatA", "stone_smallFlatB"]), px, py, h * GRADINO - 0.04,
+                  rng.uniform(0, 360), 0.55)
+        t += 0.028
+    # un solo pezzo di terreno: il contorno segue la sagoma dell'isola e non ogni casella
+    bpy.ops.object.select_all(action="DESELECT")
+    pezzi = [o for r in terreno for o in [r] + list(r.children_recursive) if o.type == "MESH"]
+    for o in pezzi:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = pezzi[0]
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.join()
 
 for m in bpy.data.materials:   # prato Kenney (verde acqua) portato al nostro verde
     if m.name.startswith("grass") and m.name not in ("grass_sabbia", "grass_collina", "grass_roccia"):
