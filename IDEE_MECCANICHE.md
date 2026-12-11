@@ -3,9 +3,9 @@
 
 | # | Idea | Come funziona | Quando |
 |---|---|---|---|
-| 1 | **Terre sconosciute** | Il mondo è più grande dell'isola; il resto è «nebbia». I popoli scoprono nuove terre esplorando (prima a piedi, poi con barche). Tu, da Dio, vedi tutto; nella cronaca resta chi ha scoperto cosa e quando | Dopo il villaggio |
+| 1 | **Terre sconosciute** ✅ scelta 11/12 | Il mondo è più grande dell'isola; il resto è «nebbia». I popoli scoprono nuove terre esplorando (prima a piedi, poi con barche). Tu, da Dio, vedi tutto; nella cronaca resta chi ha scoperto cosa e quando | Dopo il villaggio |
 | 2 | **Popoli che si incontrano** | Due villaggi nati separati si scoprono: commercio, scambio di idee e malattie, matrimoni misti, oppure conflitto. Dipende da carattere, risorse e storia | Con più villaggi |
-| 3 | **Le persone notano i miracoli** | Se guarisci un malato o mandi la pioggia nella siccità, chi lo vede lo ricorda: nascono credenze, racconti, luoghi sacri. Una catastrofe fa nascere paure. Il Libro degli interventi mostra anche cosa pensano di te | Con le persone |
+| 3 | **Le persone notano i miracoli** ✅ scelta 11/12 | Se guarisci un malato o mandi la pioggia nella siccità, chi lo vede lo ricorda: nascono credenze, racconti, luoghi sacri. Una catastrofe fa nascere paure. Il Libro degli interventi mostra anche cosa pensano di te | Con le persone |
 | 4 | **Leggende e rovine** | Civiltà estinte lasciano rovine che altri popoli scoprono secoli dopo (e ne imparano tecnologie perdute) | Più avanti |
 | 5 | **Epidemie e immunità** | Malattie che passano tra persone e animali; chi sopravvive è immune; popoli isolati sono più fragili quando incontrano altri | Con le persone |
 | 6 | **Inventori con un nome** | Ogni scoperta (il fuoco, la ruota, il ferro) è fatta da una persona precisa, in un luogo e anno precisi: la storia della tecnologia diventa una storia di persone | Con le tecnologie |
@@ -16,3 +16,5 @@
 
 Consiglio di Claude: la **3** (miracoli ricordati) e la **1** (terre sconosciute) danno più senso al tuo ruolo di Dio
 e costano poco se previste fin da ora nei dati (ricordi delle persone, mappa più grande della parte esplorata).
+
+**11/12:** Carmelo ha scelto la 3 e la 1. Analisi e piano: `ANALISI_MIRACOLI_E_TERRE.md` (codice dopo il suo ok).

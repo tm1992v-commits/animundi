@@ -29,6 +29,9 @@
   (`strumenti/fabbrica_sprite/`), pecora CC0 Quaternius, 300 pecore = ~1 ms per fotogramma (`progetto/prototipi/sprite/RISULTATI.md`).
 
 ## PROSSIMA SESSIONE
+- **11/12 mattina:** Carmelo ha scelto le idee 3 (miracoli ricordati) e 1 (terre sconosciute). Piano in
+  `ANALISI_MIRACOLI_E_TERRE.md` (passi 5a-5d, 6a-6c): **aspetta l'ok per il codice**. Attenzione: la ricarica
+  DeepSeek di Carmelo viene rifiutata (11/12): senza credito il codice non si può delegare.
 - **Partita di prova di Carmelo**: ▶️ in Godot. La camera parte sul villaggio; toccare/cliccare una persona apre la
   scheda; «Cronaca», «Libro degli interventi», «Isola intera»; Italiano/English in alto a destra.
 - Prestazioni: a 1000x il cambio di stagione dava 42 fotogrammi lenti in 20 s (ogni chunk ~17-20 ms): compito 4d in
