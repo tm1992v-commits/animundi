@@ -86,6 +86,18 @@ func set_speed(value: int) -> void:
 	if is_valid_speed(value):
 		speed = value
 
+## Esegue **un solo** tick se il mondo è fermo (in pausa) e lascia tutto com'è se
+## sta già girando. Serve ai poteri divini: un comando messo in coda col mondo
+## fermo aspetterebbe la ripresa, e chi preme «Ferisci» non vedrebbe niente. Un
+## tick è esattamente quello che sarebbe successo col tempo che va avanti di
+## dieci minuti di gioco: stessa regola, nessun caso speciale nella simulazione.
+## Restituisce vero se il tick è stato eseguito.
+func step_once_if_stopped() -> bool:
+	if world == null or speed > 0:
+		return false
+	world.step()
+	return true
+
 ## Esegue i tick dovuti a `delta` secondi di gioco reale. Restituisce quanti ne
 ## ha eseguiti davvero (gli altri sono stati scartati per il budget).
 func run_frame(delta: float) -> int:

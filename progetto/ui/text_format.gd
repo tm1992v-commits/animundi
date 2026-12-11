@@ -79,6 +79,7 @@ const ALL_KEYS: PackedStringArray = [
 	"speed_paused", "speed_stopped", "hud_seed", "hud_new_world", "hud_chronicle",
 	"hud_book", "hud_island", "hud_language", "language_italian", "language_english",
 	"hud_outside", "hud_hover", "hud_cell", "hud_cell_detail",
+	"toast_heal", "toast_harm", "toast_kill", "toast_heal_unneeded",
 ]
 
 ## Testo tradotto di una chiave (stringa vuota se la chiave non c'è).
@@ -291,6 +292,36 @@ static func book_entry(event: Dictionary, life: LifeSystem, cache: Dictionary) -
 		"tick": tick,
 		"date": date,
 	}
+
+# --- riga dei poteri ---------------------------------------------------------
+
+## Frase della riga che racconta un potere andato a segno, da un evento del
+## registro; stringa vuota se l'evento non è un potere divino. Racconta la
+## salute prima e dopo (o dice che la persona stava già bene, quando la
+## guarigione non cambia la salute).
+static func power_toast(event: Dictionary, life: LifeSystem) -> String:
+	var type: String = str(event.get("type", ""))
+	if not BOOK_TYPES.has(type):
+		return ""
+	var subject: int = int(event.get("subject", -1))
+	var name: String = person_name(life, subject)
+	if name.is_empty():
+		name = str(subject)
+	var data: Dictionary = event.get("data", {})
+	var before: float = float(data.get("health_before", 0.0))
+	var before_percent: int = percent(before)
+	match type:
+		"divine_heal":
+			var after: int = percent(float(data.get("health_after", 1.0)))
+			if before_percent >= 100:
+				return text("toast_heal_unneeded") % name
+			return text("toast_heal") % [name, before_percent, after]
+		"divine_harm":
+			var after_harm: int = percent(float(data.get("health_after", 0.0)))
+			return text("toast_harm") % [name, before_percent, after_harm]
+		"divine_kill":
+			return text("toast_kill") % name
+	return ""
 
 # --- biografia ---------------------------------------------------------------
 

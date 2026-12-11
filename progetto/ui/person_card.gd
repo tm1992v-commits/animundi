@@ -2,10 +2,22 @@
 class_name PersonCard
 extends UIPanel
 ## Scheda di una persona: nome, età, sesso, salute e bisogni come barre, cosa
-## sta facendo, casa, famiglia (con un pulsante per ogni parente che apre la sua
-## scheda), biografia in parole e i primi poteri divini (Guarisci, Ferisci,
-## Elimina). Anche per i morti la scheda resta leggibile: la storia non si
-## cancella, i poteri invece si spengono.
+## sta facendo, i primi poteri divini (Guarisci, Ferisci, Elimina), casa,
+## famiglia (con un pulsante per ogni parente che apre la sua scheda) e
+## biografia in parole. Anche per i morti la scheda resta leggibile: la storia
+## non si cancella, i poteri invece si spengono.
+##
+## I pezzi (etichette, barre, pulsanti) si costruiscono **una volta sola**,
+## quando cambia la persona, la lingua o la misura dell'interfaccia; a ogni
+## aggiornamento si cambiano soltanto i valori dentro i pezzi che ci sono già
+## (`_update_values`). Così la scheda può aggiornarsi a ogni evento e ogni mezzo
+## secondo senza distruggere i pulsanti: un clic non cade mai nel vuoto perché
+## il pulsante che ha ricevuto la pressione è stato buttato via prima del
+## rilascio (era il difetto segnalato da Carmelo: «i poteri non fanno niente»).
+##
+## I poteri stanno subito sotto le barre, prima di casa, famiglia e biografia:
+## sono la ragione per cui la scheda si apre, quindi devono restare visibili
+## senza scorrere anche quando la biografia è lunga.
 ##
 ## Legge soltanto `LifeSystem` (person_info) e l'`EventLog` del mondo; scrive nel
 ## mondo solo i comandi dei poteri, con `world.commands.push(...)`, cioè dalla
@@ -14,6 +26,10 @@ extends UIPanel
 signal closed
 signal follow_requested(person: int)
 signal person_chosen(person: int)
+## Un potere è stato usato e il suo comando è in coda: chi ascolta (la `HUD`)
+## può far avanzare il mondo di un tick se è fermo, così l'effetto si vede
+## subito anche in pausa.
+signal power_used(kind: String)
 
 ## Poteri, come li chiama il resto dell'interfaccia.
 const POWER_HEAL: String = "heal"
@@ -29,6 +45,13 @@ const HEALTH_COLOR: Color = Color(0.36, 0.75, 0.44)
 const HUNGER_COLOR: Color = Color(0.90, 0.62, 0.25)
 const ENERGY_COLOR: Color = Color(0.40, 0.68, 0.95)
 const SOCIAL_COLOR: Color = Color(0.72, 0.52, 0.92)
+## Le quattro barre, nello stesso ordine delle chiavi e dei colori.
+const BAR_KEYS: PackedStringArray = [
+	"card_health", "card_hunger", "card_energy", "card_social",
+]
+const BAR_COLORS: Array[Color] = [HEALTH_COLOR, HUNGER_COLOR, ENERGY_COLOR, SOCIAL_COLOR]
+## Valore di `_structure_person` quando non c'è nessuna struttura costruita.
+const NOT_BUILT: int = -2
 
 ## Dati del mondo e orologio (solo letti; i comandi passano dalla coda).
 var world: World = null
@@ -47,6 +70,34 @@ var _pending_kill: bool = false
 ## Ultimo stato mostrato: serve ai test e a non rifare il contenuto per niente.
 var _last: Dictionary = {}
 var _last_signature: String = ""
+
+## Pezzi della scheda: esistono finché valgono persona, lingua e misura con cui
+## sono stati costruiti (vedi `_needs_structure`).
+var _status_label: Label = null
+var _pregnant_label: Label = null
+var _bar_rows: Array[Dictionary] = []
+var _action_label: Label = null
+var _powers_section: VBoxContainer = null
+## Riga dei tre poteri e riga di «Segui»: si nascondono mentre si aspetta la
+## conferma di «Elimina», cosi la domanda e i suoi pulsanti restano dove si
+## vedono (senza dover scorrere) e non si possono lanciare altri poteri.
+var _powers_row: HBoxContainer = null
+var _follow_row: HBoxContainer = null
+var _follow_button: Button = null
+var _kill_question: Label = null
+var _kill_row: HBoxContainer = null
+var _house_label: Label = null
+var _family_section: VBoxContainer = null
+var _bio_title: Label = null
+var _bio_text: RichTextLabel = null
+var _bio_empty: Label = null
+## Persona, lingua e misura con cui è costruita la struttura in uso.
+var _structure_person: int = NOT_BUILT
+var _structure_locale: String = ""
+var _structure_scale: float = -1.0
+## Impronta della famiglia mostrata: i pulsanti dei parenti si rifanno solo
+## quando la famiglia cambia davvero.
+var _family_signature: String = ""
 
 func _ready() -> void:
 	build()
@@ -96,28 +147,24 @@ func set_following(value: bool) -> void:
 	following = value
 	refresh()
 
-## Rifa la scheda; con `force` anche se non è cambiato niente.
+## Aggiorna la scheda: rimette i valori nei pezzi esistenti, senza rifarli; con
+## `force` anche se non è cambiato niente.
 func refresh(force: bool = false) -> void:
 	build()
 	if life == null or person_id < 0:
-		_title.text = ""
-		clear(_body)
-		_last = {}
-		_last_signature = ""
+		_reset_empty()
 		return
 	var info: Dictionary = life.person_info(person_id)
 	if info.is_empty():
-		_title.text = ""
-		clear(_body)
-		_last = {}
-		_last_signature = ""
+		_reset_empty()
 		return
+	if _needs_structure():
+		_build_structure()
 	var signature: String = _signature_of(info)
 	if not force and signature == _last_signature:
 		return
 	_last_signature = signature
 	_title.text = str(info.get("full_name", ""))
-	clear(_body)
 	var female: bool = int(info.get("sex", LifePopulation.SEX_MALE)) == LifePopulation.SEX_FEMALE
 	var alive: bool = bool(info.get("alive", false))
 	var entries: Array[Dictionary] = UIText.biography(world, life, person_id)
@@ -146,13 +193,7 @@ func refresh(force: bool = false) -> void:
 		"following": following,
 		"title": _title.text,
 	}
-	_add_status(info, female, alive)
-	_add_bars(info)
-	_add_house(info)
-	_add_family(info)
-	_add_biography(entries)
-	if alive:
-		_add_powers(info)
+	_update_values(info, female, alive, entries)
 
 ## Fotografia di quello che la scheda mostra: serve ai test e a chi vuole
 ## leggere senza guardare.
@@ -175,10 +216,12 @@ func use_power(kind: String) -> bool:
 		return false
 	if kind == POWER_HEAL:
 		world.commands.push(LifeSystem.COMMAND_HEAL, {"id": person_id}, world.clock.tick)
+		power_used.emit(POWER_HEAL)
 		return true
 	if kind == POWER_HARM:
 		world.commands.push(LifeSystem.COMMAND_HARM,
 				{"id": person_id, "amount": HARM_AMOUNT}, world.clock.tick)
+		power_used.emit(POWER_HARM)
 		return true
 	return false
 
@@ -198,6 +241,7 @@ func confirm_kill() -> bool:
 		return false
 	world.commands.push(LifeSystem.COMMAND_KILL, {"id": person_id}, world.clock.tick)
 	_pending_kill = false
+	power_used.emit(POWER_KILL)
 	refresh(true)
 	return true
 
@@ -208,61 +252,175 @@ func cancel_kill() -> void:
 	_pending_kill = false
 	refresh(true)
 
-# --- contenuto ---------------------------------------------------------------
+# --- struttura ---------------------------------------------------------------
 
-func _add_status(info: Dictionary, female: bool, alive: bool) -> void:
+## Vero se i pezzi a schermo non vanno più bene: è cambiata la persona, la
+## lingua o la misura dell'interfaccia.
+func _needs_structure() -> bool:
+	return _structure_person != person_id \
+			or _structure_locale != TranslationServer.get_locale() \
+			or not is_equal_approx(_structure_scale, ui_scale)
+
+## Svuota la scheda (nessuna persona da mostrare).
+func _reset_empty() -> void:
+	_title.text = ""
+	clear(_body)
+	_structure_person = NOT_BUILT
+	_structure_locale = ""
+	_structure_scale = -1.0
+	_family_signature = ""
+	_bar_rows.clear()
+	_last = {}
+	_last_signature = ""
+
+## Costruisce tutti i pezzi, nell'ordine in cui si leggono.
+func _build_structure() -> void:
+	clear(_body)
+	_structure_person = person_id
+	_structure_locale = TranslationServer.get_locale()
+	_structure_scale = ui_scale
+	_family_signature = ""
+	# Struttura nuova: i valori vanno rimessi anche se l'impronta non cambia.
+	_last_signature = ""
+	_status_label = make_label("")
+	_body.add_child(_status_label)
+	_pregnant_label = make_label("", Role.SMALL, DIM_COLOR)
+	_pregnant_label.visible = false
+	_body.add_child(_pregnant_label)
+	_build_bars()
+	_action_label = make_label("")
+	_body.add_child(_action_label)
+	_build_powers()
+	_house_label = make_label("")
+	_body.add_child(_house_label)
+	_family_section = make_box(false)
+	_body.add_child(_family_section)
+	_bio_title = make_label(tr("card_biography"), Role.SMALL, DIM_COLOR)
+	_body.add_child(_bio_title)
+	_bio_text = make_rich_text()
+	_bio_text.fit_content = true
+	_bio_text.scroll_active = false
+	_bio_text.custom_minimum_size = Vector2(0.0, 0.0)
+	_bio_text.meta_clicked.connect(_on_meta_clicked)
+	_body.add_child(_bio_text)
+	_bio_empty = make_label(tr("card_no_biography"), Role.SMALL, DIM_COLOR)
+	_bio_empty.visible = false
+	_body.add_child(_bio_empty)
+
+## Le quattro barre (salute, fame, energia, compagnia) con la percentuale.
+func _build_bars() -> void:
+	_bar_rows.clear()
+	for index: int in range(BAR_KEYS.size()):
+		var row: HBoxContainer = make_box(true)
+		var name_label: Label = make_label(tr(BAR_KEYS[index]), Role.BODY)
+		name_label.custom_minimum_size = Vector2(NAME_COLUMN * ui_scale, 0.0)
+		row.add_child(name_label)
+		var bar: ProgressBar = make_bar(BAR_COLORS[index])
+		row.add_child(bar)
+		var percent_label: Label = make_label("0%", Role.SMALL, DIM_COLOR)
+		percent_label.custom_minimum_size = Vector2(PERCENT_COLUMN * ui_scale, 0.0)
+		percent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(percent_label)
+		_body.add_child(row)
+		_bar_rows.append({"bar": bar, "percent": percent_label})
+
+## Poteri e «Segui»: i pulsanti si collegano una volta sola e restano questi
+## finché la scheda non cambia persona (o lingua, o misura).
+func _build_powers() -> void:
+	_powers_section = make_box(false)
+	_powers_section.add_child(make_label(tr("card_powers"), Role.SMALL, DIM_COLOR))
+	_powers_row = make_box(true)
+	_powers_row.add_child(_action_button("power_heal", _on_power_pressed.bind(POWER_HEAL)))
+	_powers_row.add_child(_action_button("power_harm", _on_power_pressed.bind(POWER_HARM)))
+	_powers_row.add_child(_action_button("power_kill", _on_kill_pressed))
+	_powers_section.add_child(_powers_row)
+	_follow_row = make_box(true)
+	_follow_button = _action_button("card_follow", _on_follow_pressed)
+	_follow_row.add_child(_follow_button)
+	_powers_section.add_child(_follow_row)
+	_kill_question = make_label("")
+	_kill_question.visible = false
+	_powers_section.add_child(_kill_question)
+	_kill_row = make_box(true)
+	_kill_row.add_child(_action_button("power_kill_yes", _on_kill_confirmed))
+	_kill_row.add_child(_action_button("power_cancel", _on_kill_cancelled))
+	_kill_row.visible = false
+	_powers_section.add_child(_kill_row)
+	_body.add_child(_powers_section)
+
+# --- valori ------------------------------------------------------------------
+
+## Mette i valori del mondo dentro i pezzi che ci sono già.
+func _update_values(info: Dictionary, female: bool, alive: bool,
+		entries: Array[Dictionary]) -> void:
 	var state_key: String = UIText.gendered("card_alive" if alive else "card_dead", female)
-	var state: String = tr(state_key)
-	var status: String = "%s · %s · %s" % [
+	_status_label.text = "%s · %s · %s" % [
 		tr("card_age") % int(info.get("age_years", 0)),
 		UIText.sex_name(int(info.get("sex", 0))),
-		state,
+		tr(state_key),
 	]
-	_body.add_child(make_label(status))
-	if bool(info.get("pregnant", false)):
-		_body.add_child(make_label(tr("card_pregnant")
-				% int(info.get("pregnancy_days_left", 0)), Role.SMALL, DIM_COLOR))
+	_pregnant_label.visible = bool(info.get("pregnant", false))
+	if _pregnant_label.visible:
+		_pregnant_label.text = tr("card_pregnant") % int(info.get("pregnancy_days_left", 0))
+	_update_bars(info)
+	_action_label.text = tr("card_action") % UIText.action_name(
+			int(info.get("action_id", 0)))
+	_update_powers(info, alive)
+	_house_label.text = _house_text(info)
+	_update_family(info)
+	_bio_text.visible = not entries.is_empty()
+	_bio_empty.visible = entries.is_empty()
+	if not entries.is_empty():
+		_bio_text.text = _bbcode(entries)
 
-func _add_bars(info: Dictionary) -> void:
-	_add_bar("card_health", float(info.get("health", 0.0)), HEALTH_COLOR)
-	_add_bar("card_hunger", float(info.get("hunger", 0.0)), HUNGER_COLOR)
-	_add_bar("card_energy", float(info.get("energy", 0.0)), ENERGY_COLOR)
-	_add_bar("card_social", float(info.get("social", 0.0)), SOCIAL_COLOR)
-	_body.add_child(make_label(tr("card_action") % UIText.action_name(
-			int(info.get("action_id", 0)))))
+## Valori delle quattro barre, nell'ordine di `BAR_KEYS`.
+func _update_bars(info: Dictionary) -> void:
+	var values: PackedFloat32Array = PackedFloat32Array([
+		float(info.get("health", 0.0)),
+		float(info.get("hunger", 0.0)),
+		float(info.get("energy", 0.0)),
+		float(info.get("social", 0.0)),
+	])
+	for index: int in range(_bar_rows.size()):
+		var percent: int = UIText.percent(values[index])
+		var bar: ProgressBar = _bar_rows[index]["bar"] as ProgressBar
+		var label: Label = _bar_rows[index]["percent"] as Label
+		bar.value = float(percent)
+		label.text = "%d%%" % percent
 
-func _add_bar(name_key: String, value: float, color: Color) -> void:
-	var percent: int = UIText.percent(value)
-	var row: HBoxContainer = make_box(true)
-	var name_label: Label = make_label(tr(name_key), Role.BODY)
-	name_label.custom_minimum_size = Vector2(NAME_COLUMN * ui_scale, 0.0)
-	row.add_child(name_label)
-	var bar: ProgressBar = make_bar(color)
-	bar.value = float(percent)
-	row.add_child(bar)
-	var percent_label: Label = make_label("%d%%" % percent, Role.SMALL, DIM_COLOR)
-	percent_label.custom_minimum_size = Vector2(PERCENT_COLUMN * ui_scale, 0.0)
-	percent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	row.add_child(percent_label)
-	_body.add_child(row)
+## Poteri e «Segui»: spenti per i morti, la domanda di conferma solo mentre
+## aspetta una risposta.
+func _update_powers(info: Dictionary, alive: bool) -> void:
+	_powers_section.visible = alive
+	_follow_button.text = tr("card_follow_stop" if following else "card_follow")
+	_powers_row.visible = not _pending_kill
+	_follow_row.visible = not _pending_kill
+	_kill_question.visible = _pending_kill
+	_kill_row.visible = _pending_kill
+	if _pending_kill:
+		_kill_question.text = tr("power_kill_question") % str(info.get("full_name", ""))
 
-func _add_house(info: Dictionary) -> void:
+func _house_text(info: Dictionary) -> String:
 	var house: int = int(info.get("house", -1))
-	var text: String = tr("card_no_house")
-	if house >= 0:
-		text = tr("card_house") % (house + 1)
-	_body.add_child(make_label(text))
+	if house < 0:
+		return tr("card_no_house")
+	return tr("card_house") % (house + 1)
 
 ## Famiglia: un pulsante per ogni parente vivo o morto, che apre la sua scheda.
-func _add_family(info: Dictionary) -> void:
+## Si rifà solo quando cambia davvero chi c'è.
+func _update_family(info: Dictionary) -> void:
 	var groups: Array[Dictionary] = [
 		{"key": "card_parents", "ids": _parents_of(info)},
 		{"key": "card_partner", "ids": _partner_of(info)},
 		{"key": "card_children", "ids": Array(info.get("children", []))},
 		{"key": "card_siblings", "ids": Array(info.get("siblings", []))},
 	]
-	var section: VBoxContainer = make_box(false)
-	section.add_child(make_label(tr("card_family"), Role.SMALL, DIM_COLOR))
+	var signature: String = _family_key(info, groups)
+	if signature == _family_signature:
+		return
+	_family_signature = signature
+	clear(_family_section)
+	_family_section.add_child(make_label(tr("card_family"), Role.SMALL, DIM_COLOR))
 	var any: bool = false
 	for group: Dictionary in groups:
 		var ids: Array = group["ids"]
@@ -281,42 +439,20 @@ func _add_family(info: Dictionary) -> void:
 			buttons.free()
 			continue
 		any = true
-		section.add_child(make_label(tr(str(group["key"])), Role.SMALL, DIM_COLOR))
-		section.add_child(buttons)
-	if any:
-		_body.add_child(section)
+		_family_section.add_child(make_label(tr(str(group["key"])), Role.SMALL, DIM_COLOR))
+		_family_section.add_child(buttons)
+	_family_section.visible = any
 
-func _add_biography(entries: Array[Dictionary]) -> void:
-	_body.add_child(make_label(tr("card_biography"), Role.SMALL, DIM_COLOR))
-	if entries.is_empty():
-		_body.add_child(make_label(tr("card_no_biography"), Role.SMALL, DIM_COLOR))
-		return
-	var rich: RichTextLabel = make_rich_text()
-	rich.fit_content = true
-	rich.scroll_active = false
-	rich.custom_minimum_size = Vector2(0.0, 0.0)
-	rich.text = _bbcode(entries)
-	rich.meta_clicked.connect(_on_meta_clicked)
-	_body.add_child(rich)
+## Impronta della famiglia mostrata: gli id di tutti i parenti, in ordine.
+func _family_key(info: Dictionary, groups: Array[Dictionary]) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	parts.append(str(int(info.get("partner", -1))))
+	for group: Dictionary in groups:
+		for entry: Variant in Array(group["ids"]):
+			parts.append(str(int(entry)))
+	return ",".join(parts)
 
-func _add_powers(info: Dictionary) -> void:
-	_body.add_child(make_label(tr("card_powers"), Role.SMALL, DIM_COLOR))
-	var row: HBoxContainer = make_box(true)
-	row.add_child(_action_button("power_heal", _on_power_pressed.bind(POWER_HEAL)))
-	row.add_child(_action_button("power_harm", _on_power_pressed.bind(POWER_HARM)))
-	row.add_child(_action_button("power_kill", _on_kill_pressed))
-	_body.add_child(row)
-	var follow_row: HBoxContainer = make_box(true)
-	var follow_key: String = "card_follow_stop" if following else "card_follow"
-	follow_row.add_child(_action_button(follow_key, _on_follow_pressed))
-	_body.add_child(follow_row)
-	if not _pending_kill:
-		return
-	_body.add_child(make_label(tr("power_kill_question") % str(info.get("full_name", ""))))
-	var confirm_row: HBoxContainer = make_box(true)
-	confirm_row.add_child(_action_button("power_kill_yes", _on_kill_confirmed))
-	confirm_row.add_child(_action_button("power_cancel", _on_kill_cancelled))
-	_body.add_child(confirm_row)
+# --- contenuto ---------------------------------------------------------------
 
 ## Pulsante con il testo tradotto della chiave `key`, collegato all'azione.
 func _action_button(key: String, action: Callable) -> Button:
@@ -375,12 +511,12 @@ func _keys(entries: Array[Dictionary]) -> PackedStringArray:
 		keys.append(str(entry.get("key", "")))
 	return keys
 
-## Impronta di quello che la scheda mostra: se non cambia, non si rifà niente.
+## Impronta di quello che la scheda mostra: se non cambia, non si rimette
+## nemmeno un valore.
 func _signature_of(info: Dictionary) -> String:
 	var events: int = 0 if world == null else world.events.count()
-	return "%d|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s" % [
+	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s" % [
 		person_id,
-		TranslationServer.get_locale(),
 		events,
 		int(info.get("age_years", 0)),
 		UIText.percent(float(info.get("health", 0.0))),
@@ -391,6 +527,7 @@ func _signature_of(info: Dictionary) -> String:
 		"1" if bool(info.get("alive", false)) else "0",
 		"1" if following else "0",
 		"1" if _pending_kill else "0",
+		"1" if bool(info.get("pregnant", false)) else "0",
 	]
 
 # --- comandi dei pulsanti ----------------------------------------------------

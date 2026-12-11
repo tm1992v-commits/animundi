@@ -112,3 +112,7 @@ hud_outside,Fuori mappa,Off map
 hud_hover,"Casella (%d, %d) · %s · altezza %d","Cell (%d, %d) · %s · height %d"
 hud_cell,"Casella (%d, %d)","Cell (%d, %d)"
 hud_cell_detail,%s · altezza %d,%s · height %d
+toast_heal,Hai guarito %s: salute %d %% → %d %%,You healed %s: health %d %% → %d %%
+toast_harm,Hai ferito %s: salute %d %% → %d %%,You wounded %s: health %d %% → %d %%
+toast_kill,Hai eliminato %s,You ended the life of %s
+toast_heal_unneeded,"%s stava già bene: fame, sonno e compagnia ripristinati","%s was already well: hunger, sleep and company restored"

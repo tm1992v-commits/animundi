@@ -19,6 +19,12 @@ extends CanvasLayer
 ## di una persona e i pannelli di cronaca e Libro si aprono sopra tutto il resto;
 ## in modalità compatta prendono tutto lo schermo, con il «×» grande.
 ##
+## Quando un potere divino va a segno, in basso al centro compare per qualche
+## secondo una riga che dice cosa è successo («Hai ferito Mara Lunga: salute
+## 100 % → 65 %»). La riga legge gli eventi `divine_*` nuovi dal registro del
+## mondo, quindi si vede anche per comandi arrivati da fuori dall'interfaccia;
+## non prende i clic (`MOUSE_FILTER_IGNORE`), così non copre mai un pulsante.
+##
 ## La scala dell'interfaccia viene dal lato corto della finestra (`UiScale`) e si
 ## ricalcola quando la finestra cambia misura. Nessun pannello esce dallo
 ## schermo. Ogni testo passa da `tr()` (italiano e inglese, `i18n/strings.csv`).
@@ -51,6 +57,9 @@ const DIALOG_MIN_HEIGHT: float = 280.0
 ## Ogni quanto si rifà il contenuto dei pannelli aperti, se il mondo è cambiato
 ## (in secondi): le barre della scheda non hanno bisogno di ogni fotogramma.
 const DIALOG_REFRESH_SECONDS: float = 0.5
+## Quanto resta a schermo la riga che racconta un potere (in secondi di tempo
+## reale, così si legge anche col mondo in pausa).
+const TOAST_SECONDS: float = 3.0
 const PANEL_COLOR: Color = Color(0.05, 0.08, 0.14, 0.82)
 const TEXT_COLOR: Color = Color(0.94, 0.96, 1.0)
 const ACTIVE_COLOR: Color = Color(1.0, 0.85, 0.45)
@@ -82,6 +91,9 @@ var following_person: int = -1
 
 ## Scala con cui sono già stati rifatti font, margini e pulsanti.
 var _applied_scale: float = -1.0
+## Ultima misura di schermo ricevuta da `apply_view_size` (serve alla riga dei
+## poteri anche fuori dall'albero, come nei test).
+var _view_size: Vector2 = Vector2.ZERO
 ## Velocità da riprendere quando si toglie la pausa.
 var _speed_before_pause: int = SimulationRunner.START_SPEED
 var _shown_speed: int = -2
@@ -89,7 +101,15 @@ var _menu_open: bool = false
 var _cell_visible: bool = false
 var _hovered_text: String = ""
 var _last_event_count: int = -1
+## Ultimo evento del registro già letto (per la riga dei poteri).
+var _last_event_id: int = 0
 var _dialog_timer: float = 0.0
+## Secondi che restano alla riga del potere in fondo allo schermo (0 = nascosta).
+var _toast_time_left: float = 0.0
+## Testo intero della riga (prima di andare a capo) e larghezza con cui è stato
+## spezzato: se lo schermo cambia misura, si rispezza.
+var _toast_full_text: String = ""
+var _toast_room: float = -1.0
 
 var _info_panel: PanelContainer
 var _info_label: Label
@@ -111,6 +131,9 @@ var _menu_fps_label: Label
 var _cell_panel: PanelContainer
 var _cell_label: Label
 var _cell_close_button: Button
+## Riga in basso al centro che racconta l'ultimo potere (non prende i clic).
+var _toast_panel: PanelContainer
+var _toast_label: Label
 ## Tutti i pannelli, i testi e i pulsanti: servono a scalare e a disporre.
 var _panels: Array[PanelContainer] = []
 var _labels: Array[Label] = []
@@ -136,12 +159,15 @@ func build() -> void:
 	_build_menu_panel()
 	_build_cell_panel()
 	_build_dialogs()
+	_build_toast()
 	set_hovered_cell(Vector2i(-1, -1), -1, 0)
 
 ## Aggancia il runner: da qui in poi i pannelli mostrano il mondo.
 func setup(simulation_runner: SimulationRunner) -> void:
 	runner = simulation_runner
 	_shown_speed = -2
+	_last_event_id = 0 if runner.world == null else runner.world.events.last_id()
+	_last_event_count = -1
 	if card != null:
 		card.setup(runner.world, runner.life)
 	if chronicle != null:
@@ -151,11 +177,13 @@ func setup(simulation_runner: SimulationRunner) -> void:
 func _process(delta: float) -> void:
 	apply_view_size(_viewport_size())
 	_refresh_dialogs(delta)
+	_advance_toast(delta)
 
 ## Ricalcola scala e disposizione per una finestra di `view_size` pixel. Si
 ## chiama al cambio di misura, a ogni fotogramma e dai test.
 func apply_view_size(view_size: Vector2) -> void:
 	build()
+	_view_size = view_size
 	compact = UiScale.is_compact(view_size.x)
 	_refresh()
 	var wanted: float = UiScale.for_window(view_size)
@@ -443,6 +471,7 @@ func _build_dialogs() -> void:
 	card.closed.connect(_on_person_closed)
 	card.follow_requested.connect(_on_follow_requested)
 	card.person_chosen.connect(show_person)
+	card.power_used.connect(_on_power_used)
 	add_child(card)
 	_panels.append(card)
 	chronicle = ChroniclePanel.new()
@@ -453,6 +482,22 @@ func _build_dialogs() -> void:
 	_panels.append(chronicle)
 	card.visible = false
 	chronicle.visible = false
+
+## Riga in fondo allo schermo con l'ultimo potere andato a segno. È l'ultimo
+## figlio della HUD, quindi si disegna sopra ogni pannello, ma non prende i clic:
+## un pulsante sotto di lei resta premibile.
+func _build_toast() -> void:
+	_toast_panel = PanelContainer.new()
+	_toast_panel.name = "Toast"
+	_toast_panel.add_theme_stylebox_override("panel", _panel_style(ui_scale))
+	_toast_panel.clip_contents = true
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_label = _make_label()
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_panel.add_child(_toast_label)
+	add_child(_toast_panel)
+	_toast_panel.visible = false
 
 func _make_speed_buttons() -> HBoxContainer:
 	var row: HBoxContainer = _make_box(true)
@@ -552,6 +597,7 @@ func _highlight_speed() -> void:
 func _refresh_dialogs(delta: float) -> void:
 	if runner == null or runner.world == null:
 		return
+	_show_power_toast()
 	var count: int = runner.world.events.count()
 	var changed: bool = count != _last_event_count
 	_last_event_count = count
@@ -563,6 +609,85 @@ func _refresh_dialogs(delta: float) -> void:
 		card.refresh()
 	if chronicle != null and chronicle.visible:
 		chronicle.refresh()
+
+# --- riga dei poteri ---------------------------------------------------------
+
+## Mostra la riga in basso al centro con il testo dato, per `TOAST_SECONDS`.
+func show_toast(text: String) -> void:
+	if _toast_panel == null or text.strip_edges().is_empty():
+		return
+	_toast_full_text = text
+	_toast_room = -1.0
+	_toast_time_left = TOAST_SECONDS
+	_toast_panel.visible = true
+	_place_toast(_screen_size(), MARGIN * ui_scale)
+
+## Misura dello schermo: quella dell'ultima disposizione, o quella vera se non
+## c'è ancora stata (la HUD appena costruita).
+func _screen_size() -> Vector2:
+	if _view_size.x > 0.0 and _view_size.y > 0.0:
+		return _view_size
+	return _viewport_size()
+
+## Testo della riga a schermo (vuoto se non c'è).
+func toast_text() -> String:
+	return "" if _toast_panel == null or not _toast_panel.visible else _toast_label.text
+
+## Vero se la riga dei poteri si vede.
+func is_toast_visible() -> bool:
+	return _toast_panel != null and _toast_panel.visible
+
+## Larghezza in pixel del testo della riga con il carattere in uso.
+func _text_width(text: String) -> float:
+	var font: Font = _toast_label.get_theme_font("font")
+	if font == null:
+		return 0.0
+	var size: int = _toast_label.get_theme_font_size("font_size")
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+## Spezza il testo in righe che stanno in `max_width` pixel: la riga dei poteri
+## va a capo da sola invece di uscire dallo schermo. Il taglio lo facciamo qui
+## (e non con `autowrap`) perché così la misura della riga è esatta e non
+## dipende dall'ordine in cui Godot ricalcola le misure minime.
+func _wrap_text(text: String, max_width: float) -> String:
+	if max_width <= 0.0 or _text_width(text) <= max_width:
+		return text
+	var lines: PackedStringArray = PackedStringArray()
+	var current: String = ""
+	for word: String in text.split(" ", false):
+		var attempt: String = word if current.is_empty() else current + " " + word
+		if current.is_empty() or _text_width(attempt) <= max_width:
+			current = attempt
+			continue
+		lines.append(current)
+		current = word
+	if not current.is_empty():
+		lines.append(current)
+	return "\n".join(lines)
+
+## Fa scorrere il tempo della riga e la nasconde quando è finito.
+func _advance_toast(delta: float) -> void:
+	if _toast_time_left <= 0.0:
+		return
+	_toast_time_left -= maxf(delta, 0.0)
+	if _toast_time_left > 0.0:
+		return
+	_toast_time_left = 0.0
+	if _toast_panel != null:
+		_toast_panel.visible = false
+
+## Legge gli eventi `divine_*` nuovi del registro e ne racconta l'ultimo: così
+## la riga si vede anche per comandi arrivati da fuori dall'interfaccia.
+func _show_power_toast() -> void:
+	var last: int = runner.world.events.last_id()
+	if last == _last_event_id:
+		return
+	var events: Array[Dictionary] = runner.world.events.since_id(_last_event_id)
+	_last_event_id = last
+	for event: Dictionary in events:
+		var text: String = UIText.power_toast(event, runner.life)
+		if not text.is_empty():
+			show_toast(text)
 
 # --- comandi -----------------------------------------------------------------
 
@@ -608,6 +733,13 @@ func _on_language_pressed(code: String) -> void:
 func _on_person_closed() -> void:
 	hide_person()
 
+## Un potere è stato usato: col mondo fermo si fa **un solo** tick, come se il
+## tempo fosse andato avanti di dieci minuti, così l'effetto si vede subito
+## anche in pausa (il comando, altrimenti, aspetterebbe la ripresa).
+func _on_power_used(_kind: String) -> void:
+	if runner != null:
+		runner.step_once_if_stopped()
+
 func _on_follow_requested(person: int) -> void:
 	follow_requested.emit(person)
 
@@ -623,7 +755,10 @@ func _on_view_size_changed() -> void:
 	apply_view_size(_viewport_size())
 
 func _viewport_size() -> Vector2:
-	return get_viewport().get_visible_rect().size
+	var viewport: Viewport = get_viewport()
+	if viewport == null:
+		return Vector2.ZERO
+	return viewport.get_visible_rect().size
 
 ## Scala font, margini e pulsanti secondo `ui_scale`.
 func _apply_scale() -> void:
@@ -640,6 +775,8 @@ func _apply_scale() -> void:
 		panel.add_theme_stylebox_override("panel", _panel_style(ui_scale))
 	for box: BoxContainer in _boxes:
 		box.add_theme_constant_override("separation", roundi(SEPARATION * ui_scale))
+	if _toast_panel != null:
+		_toast_panel.add_theme_stylebox_override("panel", _panel_style(ui_scale))
 
 ## Passa la scala al pannello grande e, se è cambiata, lo fa ridisegnare.
 func _apply_dialog_scale(dialog: UIPanel) -> void:
@@ -687,6 +824,28 @@ func _layout_panels(view_size: Vector2) -> void:
 			_compact_bar.position.y + _compact_bar.size.y + margin), view_size, margin)
 	_place_dialog(card, view_size, margin)
 	_place_dialog(chronicle, view_size, margin)
+	_place_toast(view_size, margin)
+
+## La riga dei poteri sta in basso al centro, larga quanto il suo testo (mai più
+## larga dello schermo) e sempre dentro i margini: così a 480×320 non esce.
+## Il testo si spezza quando lo schermo è stretto, quindi la riga cresce verso
+## l'alto e non esce mai dal bordo.
+func _place_toast(view_size: Vector2, margin: float) -> void:
+	if _toast_panel == null:
+		return
+	var padding: float = CONTENT_MARGIN * ui_scale * 2.0
+	var room: float = maxf(view_size.x - margin * 2.0 - padding, BUTTON_MIN_HEIGHT * ui_scale)
+	if not is_equal_approx(room, _toast_room):
+		_toast_room = room
+		_toast_label.text = _wrap_text(_toast_full_text, room)
+	_toast_panel.reset_size()
+	var wanted: Vector2 = _toast_panel.get_combined_minimum_size()
+	var size: Vector2 = Vector2(minf(wanted.x, room + padding),
+			minf(wanted.y, maxf(view_size.y - margin * 2.0, BUTTON_MIN_HEIGHT * ui_scale)))
+	_toast_panel.size = size
+	_toast_panel.position = Vector2(
+		clampf((view_size.x - size.x) * 0.5, margin, maxf(margin, view_size.x - margin - size.x)),
+		clampf(view_size.y - margin - size.y, margin, maxf(margin, view_size.y - margin - size.y)))
 
 func _place(panel: PanelContainer, right: bool, bottom: bool, view_size: Vector2,
 		margin: float) -> void:
@@ -701,7 +860,13 @@ func _move_inside(panel: PanelContainer, wanted: Vector2, view_size: Vector2,
 		clampf(wanted.y, margin, maxf(margin, view_size.y - margin - panel.size.y)))
 
 ## Scheda e cronaca: a tutto schermo sulle finestre strette, altrimenti una
-## colonna a destra alta quanto serve (senza mai uscire dallo schermo).
+## colonna a destra alta quanto c'è (senza mai uscire dallo schermo).
+##
+## L'altezza è **tutta quella disponibile**, non quella minima del contenuto:
+## dentro questi pannelli c'è un elenco che scorre, e con la sola altezza minima
+## i pulsanti più in basso (i poteri della scheda) finivano sotto la piega, fuori
+## dall'area visibile: il clic non arrivava mai e sembrava che il potere non
+## funzionasse.
 func _place_dialog(panel: PanelContainer, view_size: Vector2, margin: float) -> void:
 	if panel == null:
 		return
@@ -712,8 +877,8 @@ func _place_dialog(panel: PanelContainer, view_size: Vector2, margin: float) -> 
 	var smallest: float = BUTTON_MIN_HEIGHT * ui_scale
 	var width: float = clampf(DIALOG_WIDTH * ui_scale, smallest,
 			maxf(view_size.x - margin * 2.0, smallest))
-	var needed: float = maxf(panel.get_combined_minimum_size().y, DIALOG_MIN_HEIGHT * ui_scale)
-	var height: float = clampf(needed, smallest, maxf(view_size.y - margin * 2.0, smallest))
+	var room: float = maxf(view_size.y - margin * 2.0, smallest)
+	var height: float = maxf(room, DIALOG_MIN_HEIGHT * ui_scale)
 	# Se la colonna a destra coprirebbe i pannelli di sinistra (es. 800×480),
 	# meglio tutto schermo che metà dei pulsanti nascosti.
 	var left_edge: float = maxf(_info_panel.position.x + _info_panel.size.x,

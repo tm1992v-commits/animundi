@@ -140,7 +140,8 @@ func _ready() -> void:
 	people.clock = runner.world.clock
 	people.camera = camera
 	add_child(people)
-	people.setup(runner.life, runner.terrain, runner.world.clock)
+	people.setup(runner.life, runner.terrain, runner.world.clock,
+			runner.world.events)
 	village = VillageRenderer.new()
 	village.clock = runner.world.clock
 	add_child(village)
@@ -226,7 +227,8 @@ func _on_world_replaced() -> void:
 	day_night.clock = runner.world.clock
 	if people != null:
 		people.camera = camera
-		people.setup(runner.life, runner.terrain, runner.world.clock)
+		people.setup(runner.life, runner.terrain, runner.world.clock,
+				runner.world.events)
 	if village != null:
 		village.clock = runner.world.clock
 		village.setup(runner.life, runner.terrain, runner.belief)
