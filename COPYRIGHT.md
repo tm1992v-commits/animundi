@@ -17,6 +17,7 @@ Il nome «Animundi» e l'icona non sono concessi come marchio: chi pubblica una 
 | Fantasy Town Kit 2.0 (case, villaggio medievale, 160 modelli) | `strumenti/fabbrica_sprite/sorgenti/kenney/kenney_fantasy-town-kit.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/fantasy-town-kit |
 | Nature Kit (alberi, rocce, piante) | `strumenti/fabbrica_sprite/sorgenti/kenney/kenney_nature-kit.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/nature-kit |
 | Mini Characters 2.0 (40 persone animate) | `strumenti/fabbrica_sprite/sorgenti/kenney/kenney_mini-characters.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/mini-characters |
+| Interface Sounds 1.0 (100 suoni brevi per l'interfaccia) | `strumenti/audio/sorgenti/kenney/kenney_interface-sounds.zip`, suoni scelti in `progetto/assets/audio/ui/` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/interface-sounds |
 
 Ogni pezzo preso da altri progetti va elencato qui con autore, link e licenza
 (solo licenze compatibili con AGPL-3.0: AGPL-3.0, GPL-3.0 (sezione 13), GPL-2.0-or-later, LGPL-3.0, MPL-2.0, MIT, BSD,
