@@ -39,6 +39,14 @@ pointing/emulate_mouse_from_touch=true
 ; Il mouse non deve diventare un tocco: gli eventi mouse restano mouse.
 pointing/emulate_touch_from_mouse=false
 
+[internationalization]
+
+; Due lingue (R8): i testi stanno in i18n/strings.csv, Godot li importa in due
+; risorse .translation. La lingua parte da quella del sistema (ui/locale_settings.gd)
+; e la scelta del giocatore si ricorda in user://settings.cfg.
+locale/translations=PackedStringArray("res://i18n/strings.it.translation", "res://i18n/strings.en.translation")
+locale/fallback="en"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

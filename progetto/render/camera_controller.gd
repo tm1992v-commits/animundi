@@ -19,6 +19,9 @@ extends Camera2D
 ## Il dito ha toccato la mappa: la selezione la fa chi ci ascolta (in pixel di
 ## schermo, perché la camera sa solo dove si guarda).
 signal tapped(screen_position: Vector2)
+## La vista si è mossa per volontà del giocatore (dito, rotella, frecce): chi
+## stava seguendo una persona smette di seguirla.
+signal view_moved
 
 ## Limiti dello zoom e passo della rotella. Il minimo è basso apposta: a
 ## 480×320 la terraferma intera (circa 6000 × 3100 pixel di mondo) entra solo
@@ -27,6 +30,11 @@ signal tapped(screen_position: Vector2)
 const MIN_ZOOM: float = 0.0625
 const MAX_ZOOM: float = 3.0
 const ZOOM_STEP: float = 1.12
+## Zoom con cui il gioco si apre sulla piazza del villaggio: 2.5 su una finestra
+## 1280×720, dove le persone si vedono bene. Cresce col lato corto della
+## finestra, così si guarda sempre circa lo stesso pezzo di mondo.
+const FOCUS_ZOOM: float = 2.5
+const FOCUS_REFERENCE_SHORT_SIDE: float = 720.0
 ## Velocità delle frecce in pixel di schermo al secondo.
 const KEY_PAN_SPEED: float = 900.0
 ## Margine attorno alla terraferma quando la camera la inquadra tutta.
@@ -54,6 +62,7 @@ func _process(delta: float) -> void:
 		direction.y += 1.0
 	if direction != Vector2.ZERO:
 		position += direction.normalized() * KEY_PAN_SPEED * delta / zoom.x
+		view_moved.emit()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -79,8 +88,7 @@ static func is_emulated_pointer(event: InputEvent) -> bool:
 	return event.device == InputEvent.DEVICE_ID_EMULATION
 
 ## Rettangolo (coordinate del mondo) che contiene la terraferma della mappa,
-## cime comprese: è quello che la camera inquadra all'avvio e a ogni mondo
-## nuovo. Se non c'è terra (solo acqua) vale tutta la mappa.
+## cime comprese: è quello che la camera inquadra col pulsante «Isola intera».
 static func island_rect(map: TerrainMap, max_height: int) -> Rect2:
 	if map == null or map.size <= 0:
 		return Rect2()
@@ -104,6 +112,15 @@ static func island_rect(map: TerrainMap, max_height: int) -> Rect2:
 	var top: float = Iso.tile_to_screen(float(lowest.x), float(lowest.y), float(max_height)).y
 	var bottom: float = Iso.tile_to_screen(float(highest.x + 1), float(highest.y + 1), 0.0).y
 	return Rect2(left, top, right - left, bottom - top)
+
+## Zoom d'apertura del gioco, quello che mette bene in vista le persone: 2.5 su
+## 1280×720 e proporzionale al lato corto sulle altre finestre (dentro i limiti
+## dello zoom).
+static func village_zoom(viewport_size: Vector2) -> float:
+	var short_side: float = minf(viewport_size.x, viewport_size.y)
+	if short_side <= 0.0:
+		return FOCUS_ZOOM
+	return clampf(FOCUS_ZOOM * short_side / FOCUS_REFERENCE_SHORT_SIDE, MIN_ZOOM, MAX_ZOOM)
 
 ## Inquadra `world_rect` dentro una finestra di `viewport_size` pixel, con un
 ## piccolo margine. Lo zoom resta dentro i limiti.
@@ -129,8 +146,10 @@ func _use(gesture: TouchGestures.Gesture) -> void:
 		TouchGestures.Kind.PAN:
 			# Trascinare = far seguire il mondo al dito.
 			position -= gesture.pan / zoom.x
+			view_moved.emit()
 		TouchGestures.Kind.ZOOM:
 			_zoom_with_pan(gesture.zoom, gesture.pivot, gesture.pan)
+			view_moved.emit()
 		TouchGestures.Kind.TAP:
 			tapped.emit(gesture.point)
 

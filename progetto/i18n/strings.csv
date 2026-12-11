@@ -1,0 +1,114 @@
+keys,it,en
+season_spring,Primavera,Spring
+season_summer,Estate,Summer
+season_autumn,Autunno,Autumn
+season_winter,Inverno,Winter
+biome_water,acqua,water
+biome_sand,sabbia,sand
+biome_grass,prato,grass
+biome_forest,foresta,forest
+biome_hill,collina,hill
+biome_rock,roccia,rock
+biome_snow,neve,snow
+biome_unknown,sconosciuto,unknown
+action_none,fermo,still
+action_eat,mangiare,eating
+action_collect,raccogliere,gathering
+action_sleep,dormire,sleeping
+action_socialize,stare insieme,socialising
+action_idle,gironzolare,wandering
+cause_none,cause naturali,natural causes
+cause_hunger,fame,hunger
+cause_exhaustion,stanchezza,exhaustion
+cause_old_age,vecchiaia,old age
+cause_illness,malattia,illness
+cause_divine,volere divino,divine will
+sex_male,Maschio,Male
+sex_female,Femmina,Female
+date_format,%s · anno %d · giorno %d,%s · year %d · day %d
+bio_born_m,Nato in %s dell'anno %d,Born in %s of year %d
+bio_born_f,Nata in %s dell'anno %d,Born in %s of year %d
+bio_born_before_m,Nato prima dell'inizio del mondo,Born before the world began
+bio_born_before_f,Nata prima dell'inizio del mondo,Born before the world began
+bio_couple_m,Si è unito a %s (%s dell'anno %d),Married %s (%s of year %d)
+bio_couple_f,Si è unita a %s (%s dell'anno %d),Married %s (%s of year %d)
+bio_child_m,Ha avuto un figlio: %s,Had a son: %s
+bio_child_f,Ha avuto una figlia: %s,Had a daughter: %s
+bio_house,Ha costruito una casa,Built a house
+bio_died_m,Morto di %s a %d anni,Died of %s at %d years old
+bio_died_f,Morta di %s a %d anni,Died of %s at %d years old
+bio_heal_m,Guarito da un intervento divino,Healed by a divine intervention
+bio_heal_f,Guarita da un intervento divino,Healed by a divine intervention
+bio_harm_m,Ferito da un intervento divino,Harmed by a divine intervention
+bio_harm_f,Ferita da un intervento divino,Harmed by a divine intervention
+bio_kill_m,Ucciso da un intervento divino,Killed by a divine intervention
+bio_kill_f,Uccisa da un intervento divino,Killed by a divine intervention
+chron_birth,Nasce %s · %s,%s is born · %s
+chron_couple,%s e %s si uniscono · %s,%s and %s marry · %s
+chron_house,%s costruisce una casa · %s,%s builds a house · %s
+chron_death,%s muore di %s a %d anni · %s,%s dies of %s at %d years old · %s
+chron_founded,Il villaggio è fondato con %d persone · %s,The village is founded with %d people · %s
+chron_divine_heal,Un intervento divino guarisce %s · %s,A divine intervention heals %s · %s
+chron_divine_harm,Un intervento divino ferisce %s · %s,A divine intervention harms %s · %s
+chron_divine_kill,Un intervento divino elimina %s · %s,A divine intervention kills %s · %s
+chronicle_title,Cronaca,Chronicle
+chronicle_empty,La cronaca è ancora vuota,The chronicle is still empty
+book_title,Libro degli interventi,Book of interventions
+book_empty,Nessun intervento divino per ora,No divine interventions yet
+book_heal_head,Guarisci %s · %s,Heal %s · %s
+book_harm_head,Ferisci %s · %s,Harm %s · %s
+book_kill_head,Elimina %s · %s,Kill %s · %s
+book_health_change,Salute %d%% → %d%%,Health %d%% → %d%%
+book_health_death,Salute %d%% → morte,Health %d%% → death
+book_death_consequence,Conseguenza: morte di %s,Consequence: death of %s
+book_later_title,Conseguenze successive,Later consequences
+book_coming_soon,in arrivo,coming soon
+card_age,Età %d anni,Age %d
+card_alive_m,Vivo,Alive
+card_alive_f,Viva,Alive
+card_dead_m,Morto,Dead
+card_dead_f,Morta,Dead
+card_health,Salute,Health
+card_hunger,Fame,Hunger
+card_energy,Energia,Energy
+card_social,Vita sociale,Social life
+card_action,Sta facendo: %s,Doing: %s
+card_house,Casa %d,House %d
+card_no_house,Senza casa,No house
+card_pregnant,Aspetta un figlio fra %d giorni,Expecting a child in %d days
+card_family,Famiglia,Family
+card_parents,Genitori,Parents
+card_partner,Partner,Partner
+card_children,Figli,Children
+card_siblings,Fratelli,Siblings
+card_biography,Biografia,Biography
+card_no_biography,Nessuna storia per ora,No story yet
+card_powers,Poteri,Powers
+card_follow,Segui,Follow
+card_follow_stop,Non seguire,Stop following
+card_close,Chiudi,Close
+power_heal,Guarisci,Heal
+power_harm,Ferisci,Harm
+power_kill,Elimina,Kill
+power_kill_question,Eliminare %s?,Kill %s?
+power_kill_yes,Sì elimina,Yes kill
+power_cancel,Annulla,Cancel
+hud_title_date,Anno %d · %s · giorno %d · %02d:%02d,Year %d · %s · day %d · %02d:%02d
+hud_compact_date,A%d · %s · g%d · %02d:%02d,Y%d · %s · d%d · %02d:%02d
+hud_stats,%d persone · cibo %d,%d people · food %d
+hud_speed_line,Velocità %s · reale %s · %d FPS,Speed %s · actual %s · %d FPS
+hud_fps,%d FPS,%d FPS
+speed_paused,Pausa,Pause
+speed_stopped,fermo,paused
+hud_seed,Seme %d,Seed %d
+hud_new_world,Nuovo mondo,New world
+hud_chronicle,Cronaca,Chronicle
+hud_book,Libro degli interventi,Book of interventions
+hud_island,Isola intera,Whole island
+hud_language,Lingua,Language
+language_italian,Italiano,Italian
+language_english,English,English
+hud_outside,Fuori mappa,Off map
+hud_hover,"Casella (%d, %d) · %s · altezza %d","Cell (%d, %d) · %s · height %d"
+hud_cell,"Casella (%d, %d)","Cell (%d, %d)"
+hud_cell_detail,%s · altezza %d,%s · height %d

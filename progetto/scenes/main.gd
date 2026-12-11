@@ -1,22 +1,30 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+class_name MainScene
 extends Node2D
 ## Scena principale: crea da codice il mondo che gira (`SimulationRunner`), chi
-## lo disegna (terreno, luce del giorno) e chi lo guarda (camera, pannelli), e
-## li collega. Non contiene regole: quelle stanno in `sim/`.
+## lo disegna (terreno, villaggio, persone, luce del giorno) e chi lo guarda
+## (camera, pannelli), e li collega. Non contiene regole: quelle stanno in `sim/`.
+##
+## All'avvio la camera parte **sulla piazza del villaggio**, con uno zoom in cui
+## le persone si vedono (circa 2.5 su 1280×720, adattato alla finestra); il
+## pulsante «Isola intera» la riporta alla vista d'insieme.
 ##
 ## Con `--screenshot=FILE.png` (dopo `--`) aspetta qualche fotogrammi, salva
 ## l'immagine della finestra e chiude: è la modalità foto del direttore. Con
 ## `--size=LxA` (per esempio `--size=480x320`) imposta la misura della finestra
 ## prima della foto, con `--hour=H` e `--season=S` sceglie l'ora e la stagione di
-## partenza (sempre e solo in modalità foto). In modalità foto il mondo resta in
-## pausa, così due foto dello stesso mondo sono identiche.
+## partenza, con `--zoom=Z` lo zoom (sempre e solo in modalità foto). In modalità
+## foto il mondo resta in pausa, così due foto dello stesso mondo sono identiche.
 ##
 ## Con `--days=N` il mondo avanza di N giorni prima che si disegni qualcosa (la
-## foto mostra un villaggio già vissuto), con `--select=nearest` si evidenzia la
-## persona viva più vicina alla piazza.
+## foto mostra un villaggio già vissuto), con `--select=nearest` si apre la
+## scheda della persona viva più vicina alla piazza, con `--panel=chronicle` o
+## `--panel=book` il pannello della cronaca o del Libro degli interventi e con
+## `--lang=it` o `--lang=en` la lingua di quella foto.
 ##
-## Tocco e clic: la camera segnala il punto toccato e qui si traduce in casella
-## (sola lettura della mappa) per il pannello dell'interfaccia.
+## Tocco e clic: prima si cerca una persona vicino al punto (e si apre la sua
+## scheda), altrimenti si apre il pannello della casella. Trascinare la mappa
+## interrompe l'inseguimento di una persona.
 
 const SKY_COLOR: Color = Color("#182242")   # 24, 34, 66 come l'esempio
 ## Fotogrammi di attesa prima di salvare la foto: la scena deve essere finita.
@@ -27,7 +35,12 @@ const ARG_HOUR: String = "--hour="
 const ARG_SEASON: String = "--season="
 const ARG_DAYS: String = "--days="
 const ARG_SELECT: String = "--select="
+const ARG_PANEL: String = "--panel="
+const ARG_LANG: String = "--lang="
+const ARG_ZOOM: String = "--zoom="
 const SELECT_NEAREST: String = "nearest"
+const PANEL_CHRONICLE: String = "chronicle"
+const PANEL_BOOK: String = "book"
 ## Quante caselle attorno alla piazza si guardano per `--select=nearest`.
 const SELECT_RADIUS: int = 64
 ## Tetto ai giorni chiesti con `--days`: oltre, la foto metterebbe troppo a
@@ -37,6 +50,9 @@ const HOURS_PER_DAY: int = 24
 const NO_VALUE: int = -1
 ## Fra larghezza e altezza in `--size=480x320`.
 const SIZE_SEPARATOR: String = "x"
+## Separatore decimale che si accetta in `--zoom` (la virgola, all'italiana).
+const DECIMAL_COMMA: String = ","
+const DECIMAL_POINT: String = "."
 
 var runner: SimulationRunner = null
 var renderer: TerrainRenderer = null
@@ -54,16 +70,25 @@ var _start_season: int = NO_VALUE
 var _days: int = 0
 ## Cosa selezionare all'avvio (`nearest` o niente).
 var _select_mode: String = ""
+## Pannello da aprire all'avvio (`chronicle`, `book` o niente).
+var _panel_mode: String = ""
+## Lingua chiesta con `--lang` (vuota = quella delle impostazioni).
+var _lang: String = ""
+## Zoom chiesto con `--zoom` (0 = quello d'apertura).
+var _zoom: float = 0.0
 ## Misura di finestra chiesta con `--size`; (0, 0) = quella del progetto.
 var _window_size: Vector2i = Vector2i.ZERO
 ## Vero se ha senso l'anteprima della casella sotto il mouse: su uno schermo a
 ## dita il puntatore non esiste e l'anteprima sporcherebbe solo la mappa.
 var _mouse_preview: bool = false
+## Persona che la camera sta seguendo (-1 = nessuna).
+var _follow_id: int = NO_VALUE
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(SKY_COLOR)
 	_read_arguments()
 	_apply_window_size()
+	_apply_language()
 	_mouse_preview = not DisplayServer.is_touchscreen_available()
 	runner = SimulationRunner.new()
 	add_child(runner)
@@ -84,7 +109,8 @@ func _ready() -> void:
 	camera = CameraController.new()
 	add_child(camera)
 	camera.tapped.connect(_on_tapped)
-	_fit_camera()
+	camera.view_moved.connect(_on_view_moved)
+	_start_camera()
 	renderer.camera = camera
 	people = PeopleRenderer.new()
 	people.life = runner.life
@@ -100,10 +126,16 @@ func _ready() -> void:
 	hud = HUD.new()
 	add_child(hud)
 	hud.setup(runner)
+	hud.island_requested.connect(_on_island_requested)
+	hud.follow_requested.connect(_on_follow_requested)
+	hud.person_opened.connect(_on_person_opened)
+	hud.person_closed.connect(_on_person_closed)
 	runner.world_replaced.connect(_on_world_replaced)
 	_apply_select()
+	_apply_photo_panel()
 
 func _process(_delta: float) -> void:
+	_follow_tick()
 	if _mouse_preview:
 		_update_hovered_cell()
 	if _screenshot_path.is_empty():
@@ -143,8 +175,8 @@ func _height_at(x: int, y: int) -> int:
 		return NO_VALUE
 	return runner.terrain.map.get_height(x, y)
 
-## Tocco o clic sulla mappa: apre il pannello della casella, o lo chiude se il
-## dito è finito fuori dalla terra.
+## Tocco o clic sulla mappa: prima la persona (se c'è), poi la casella; fuori
+## dalla terra si chiude il pannello della casella.
 func _on_tapped(screen_point: Vector2) -> void:
 	if hud == null:
 		return
@@ -152,14 +184,19 @@ func _on_tapped(screen_point: Vector2) -> void:
 	if cell.x < 0:
 		hud.hide_cell()
 		return
+	var person: int = TapTarget.pick(runner.life, cell)
+	if person >= 0:
+		hud.show_person(person)
+		return
 	var map: TerrainMap = runner.terrain.map
 	hud.show_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
 
-## Mondo nuovo: si rifanno le mesh, la luce e l'inquadratura; la casella scelta
-## e la persona scelta non esistono più.
+## Mondo nuovo: si rifanno le mesh, la luce e l'inquadratura; la casella scelta,
+## la persona scelta e l'inseguimento non esistono più.
 func _on_world_replaced() -> void:
 	if renderer == null or camera == null:
 		return
+	_stop_following()
 	renderer.clock = runner.world.clock
 	renderer.nature = runner.nature
 	renderer.camera = camera
@@ -172,8 +209,10 @@ func _on_world_replaced() -> void:
 		village.clock = runner.world.clock
 		village.setup(runner.life, runner.terrain)
 	if hud != null:
+		hud.close_panels()
 		hud.hide_cell()
-	_fit_camera()
+		hud.setup(runner)
+	_start_camera()
 	_apply_select()
 
 ## Inquadra tutta la terraferma con un margine, a qualunque misura di finestra.
@@ -182,6 +221,33 @@ func _fit_camera() -> void:
 		return
 	var rect: Rect2 = CameraController.island_rect(runner.terrain.map, runner.terrain.max_height())
 	camera.fit_to_rect(rect, _framed_view_size())
+
+## Mette la camera sulla piazza del villaggio, con lo zoom d'apertura (o quello
+## chiesto con `--zoom`); se il villaggio non c'è, inquadra tutta l'isola.
+func _start_camera() -> void:
+	if camera == null or runner == null or runner.life == null:
+		return
+	var info: Dictionary = runner.life.village_info()
+	if int(info.get("plaza_x", -1)) < 0 or int(info.get("plaza_y", -1)) < 0:
+		_fit_camera()
+		return
+	camera.position = village_center(runner.life, runner.terrain)
+	var level: float = CameraController.village_zoom(_framed_view_size())
+	if _zoom > 0.0:
+		level = clampf(_zoom, CameraController.MIN_ZOOM, CameraController.MAX_ZOOM)
+	camera.zoom = Vector2(level, level)
+
+## Punto del mondo su cui puntare all'avvio: il centro della piazza del
+## villaggio. (0, 0) se non c'è né piazza né mappa.
+static func village_center(life: LifeSystem, terrain: TerrainSystem) -> Vector2:
+	if life == null or terrain == null or terrain.map == null:
+		return Vector2.ZERO
+	var info: Dictionary = life.village_info()
+	var x: int = int(info.get("plaza_x", -1))
+	var y: int = int(info.get("plaza_y", -1))
+	if x < 0 or y < 0:
+		return Vector2.ZERO
+	return Iso.cell_center_to_screen(x, y, float(terrain.map.get_height(x, y)))
 
 ## Pixel di schermo da inquadrare: la misura chiesta con `--size` se c'è,
 ## altrimenti quella vera della finestra.
@@ -197,6 +263,14 @@ func _apply_window_size() -> void:
 		return
 	get_window().size = _window_size
 
+## Lingua d'avvio: quella chiesta con `--lang`, altrimenti la scelta del
+## giocatore e in mancanza la lingua del sistema (`LocaleSettings`).
+func _apply_language() -> void:
+	if not _lang.is_empty():
+		LocaleSettings.apply(_lang)
+		return
+	LocaleSettings.apply(LocaleSettings.start_language())
+
 func _save_screenshot() -> void:
 	if _screenshot_path.is_empty():
 		return
@@ -211,8 +285,8 @@ func _save_screenshot() -> void:
 					% [_screenshot_path, saved])
 	get_tree().quit()
 
-## Legge gli argomenti dopo `--`: modalità foto, misura, ora, stagione, giorni e
-## cosa selezionare.
+## Legge gli argomenti dopo `--`: modalità foto, misura, ora, stagione, giorni,
+## cosa selezionare, pannello, lingua e zoom.
 func _read_arguments() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with(ARG_SCREENSHOT):
@@ -229,6 +303,12 @@ func _read_arguments() -> void:
 				_days = clampi(int(text), 0, MAX_PHOTO_DAYS)
 		elif argument.begins_with(ARG_SELECT):
 			_select_mode = argument.trim_prefix(ARG_SELECT).strip_edges().to_lower()
+		elif argument.begins_with(ARG_PANEL):
+			_panel_mode = panel_from(argument.trim_prefix(ARG_PANEL))
+		elif argument.begins_with(ARG_LANG):
+			_lang = language_from(argument.trim_prefix(ARG_LANG))
+		elif argument.begins_with(ARG_ZOOM):
+			_zoom = zoom_from(argument.trim_prefix(ARG_ZOOM))
 
 ## Fa avanzare il mondo di `_days` giorni prima che si disegni qualcosa: nella
 ## foto il villaggio è già vissuto (case nuove, gente nata e morta) e i
@@ -240,8 +320,8 @@ func _advance_days() -> void:
 	for _tick: int in range(ticks):
 		runner.world.step()
 
-## Evidenzia la persona chiesta con `--select` (per ora solo la più vicina alla
-## piazza): la scheda arriverà con il resto dell'interfaccia.
+## Apre la scheda della persona chiesta con `--select` (per ora solo la più
+## vicina alla piazza) e la evidenzia sulla mappa.
 func _apply_select() -> void:
 	if _select_mode != SELECT_NEAREST or people == null or runner == null or runner.life == null:
 		return
@@ -249,6 +329,91 @@ func _apply_select() -> void:
 	var id: int = runner.life.nearest_person(int(info.get("plaza_x", -1)),
 			int(info.get("plaza_y", -1)), SELECT_RADIUS)
 	people.select(id)
+	if hud != null and id >= 0:
+		hud.show_person(id)
+
+## Apre il pannello chiesto con `--panel` (modalità foto).
+func _apply_photo_panel() -> void:
+	if hud == null or _panel_mode.is_empty():
+		return
+	if _panel_mode == PANEL_CHRONICLE:
+		hud.show_chronicle()
+	elif _panel_mode == PANEL_BOOK:
+		hud.show_book()
+
+## La camera segue la persona scelta, sulla posizione che si vede davvero.
+func _follow_tick() -> void:
+	if _follow_id < 0 or camera == null or people == null or runner == null:
+		return
+	if not bool(runner.life.person_info(_follow_id).get("alive", false)):
+		_stop_following()
+		return
+	if people.shown_cell(_follow_id).x < 0.0:
+		return
+	camera.position = people.shown_screen_position(_follow_id)
+
+## Il giocatore ha chiesto di seguire una persona: se è già quella, smette.
+func _on_follow_requested(person: int) -> void:
+	if person < 0 or runner == null or runner.life == null:
+		return
+	if _follow_id == person:
+		_stop_following()
+		return
+	_follow_id = person
+	if hud != null:
+		hud.set_following(person)
+	if people != null:
+		people.select(person)
+
+func _stop_following() -> void:
+	if _follow_id < 0:
+		return
+	_follow_id = NO_VALUE
+	if hud != null:
+		hud.set_following(NO_VALUE)
+
+## Trascinare la mappa interrompe l'inseguimento.
+func _on_view_moved() -> void:
+	_stop_following()
+
+## Il pulsante «Isola intera»: si smette di seguire e si guarda tutto.
+func _on_island_requested() -> void:
+	_stop_following()
+	_fit_camera()
+
+## La scheda di una persona si è aperta: la si evidenzia sulla mappa.
+func _on_person_opened(person: int) -> void:
+	if people != null:
+		people.select(person)
+
+func _on_person_closed() -> void:
+	if people != null:
+		people.select(-1)
+
+## Nome del pannello chiesto con `--panel`: «chronicle», «book» o vuoto.
+static func panel_from(text: String) -> String:
+	var lower: String = text.strip_edges().to_lower()
+	if lower == PANEL_CHRONICLE or lower == PANEL_BOOK:
+		return lower
+	return ""
+
+## Lingua chiesta con `--lang`: «it», «en» o vuoto.
+static func language_from(text: String) -> String:
+	var lower: String = text.strip_edges().to_lower()
+	if LocaleSettings.LANGUAGES.has(lower):
+		return lower
+	return ""
+
+## Zoom chiesto con `--zoom`: un numero positivo (virgola o punto decimale),
+## altrimenti 0 che vuol dire «nessuna richiesta».
+static func zoom_from(text: String) -> float:
+	var clean: String = text.strip_edges().replace(DECIMAL_COMMA, DECIMAL_POINT)
+	if not clean.is_valid_float():
+		return 0.0
+	var value: float = float(clean)
+	if value <= 0.0:
+		return 0.0
+	return value
 
 ## Misura di finestra da un testo «LxA» (per esempio «480x320»); (0, 0) se non si
 ## capisce.

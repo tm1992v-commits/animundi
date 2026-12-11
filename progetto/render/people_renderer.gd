@@ -259,6 +259,22 @@ func shown_cell(id: int) -> Vector2:
 		return Vector2(-1.0, -1.0)
 	return Vector2(_shown_x[id], _shown_y[id])
 
+## Punto ai piedi della persona `id` in coordinate del mondo: è lo stesso che si
+## disegna, quindi la camera che la segue punta sempre sulla figurina. (-1, -1)
+## se l'id non esiste.
+func shown_screen_position(id: int) -> Vector2:
+	if id < 0 or id >= _shown_x.size() or terrain == null or terrain.map == null:
+		return Vector2(-1.0, -1.0)
+	return _screen_point(terrain.map, _shown_x[id], _shown_y[id])
+
+## Punto sullo schermo (coordinate del mondo) di una casella frazionaria, alla
+## quota della casella più vicina.
+func _screen_point(map: TerrainMap, cell_x_float: float, cell_y_float: float) -> Vector2:
+	var cell_x: int = clampi(roundi(cell_x_float), 0, map.size - 1)
+	var cell_y: int = clampi(roundi(cell_y_float), 0, map.size - 1)
+	return Iso.tile_to_screen(cell_x_float + Iso.CELL_CENTER, cell_y_float + Iso.CELL_CENTER,
+			float(map.get_height(cell_x, cell_y)))
+
 ## Fotografia di quello che è stato disegnato: un dizionario per persona, con il
 ## chunk in cui è finita, il punto ai piedi, i colori, la misura e la scelta.
 ## Serve ai test e alle misure; il gioco non la chiama.
@@ -312,8 +328,7 @@ func update_people(delta: float) -> void:
 			_walk_phase[id] = phase
 		var cell_x: int = clampi(roundi(shown.x), 0, map.size - 1)
 		var cell_y: int = clampi(roundi(shown.y), 0, map.size - 1)
-		var point: Vector2 = Iso.tile_to_screen(shown.x + Iso.CELL_CENTER,
-				shown.y + Iso.CELL_CENTER, float(map.get_height(cell_x, cell_y)))
+		var point: Vector2 = _screen_point(map, shown.x, shown.y)
 		if cull and not grown.has_point(point):
 			continue
 		var chunk: int = map.chunk_of(cell_x, cell_y)
