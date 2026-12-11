@@ -1,0 +1,46 @@
+{
+ "name": "casa_pietra",
+ "frame_w": 137,
+ "frame_h": 137,
+ "dirs": 4,
+ "anchor": [
+  68.5,
+  103.6
+ ],
+ "anims": {
+  "still": {
+   "frames": 1,
+   "loop": true,
+   "fps": 8,
+   "cells": [
+    [
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     [
+      137,
+      0
+     ]
+    ],
+    [
+     [
+      274,
+      0
+     ]
+    ],
+    [
+     [
+      411,
+      0
+     ]
+    ]
+   ]
+  }
+ },
+ "source": "Kenney (CC0 1.0), resa con strumenti/fabbrica_sprite",
+ "modulo_px": 83.42,
+ "scale": 0.5754
+}

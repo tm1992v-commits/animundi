@@ -1,0 +1,46 @@
+{
+ "name": "albero_pino",
+ "frame_w": 32,
+ "frame_h": 78,
+ "dirs": 4,
+ "anchor": [
+  16.0,
+  71.0
+ ],
+ "anims": {
+  "still": {
+   "frames": 1,
+   "loop": true,
+   "fps": 8,
+   "cells": [
+    [
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     [
+      32,
+      0
+     ]
+    ],
+    [
+     [
+      64,
+      0
+     ]
+    ],
+    [
+     [
+      96,
+      0
+     ]
+    ]
+   ]
+  }
+ },
+ "source": "Kenney (CC0 1.0), resa con strumenti/fabbrica_sprite",
+ "modulo_px": 81.65,
+ "scale": 0.5879
+}

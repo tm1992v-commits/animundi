@@ -1,12 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Fabbrica degli sprite di Animundi – passo 1: Blender rende i fotogrammi di un animale.
+# Fabbrica degli sprite di Animundi – passo 1: Blender rende i fotogrammi di un animale
+# (o di una persona) animato.
 # Uso (Blender in background, senza eseguire gli script contenuti nel .blend):
 #   blender -b --factory-startup --disable-autoexec MODELLO.blend --python rendi_animale.py -- \
 #       --out CARTELLA --name sheep [--size 96] [--dirs 8]
+#   blender -b --factory-startup --disable-autoexec --python rendi_animale.py -- \
+#       --model character-male-a.glb --out CARTELLA --name uomo --colori texture \
+#       --hide Icosphere --anims '{"idle":["idle",4,true],"walk":["walk",8,true]}'
 # Stessa camera isometrica del gioco (rapporto 2:1), stessa luce, colori piatti: tutto ciò che passa
-# di qui esce con lo stesso stile. Il passo 2 (monta_atlante.py) monta i fotogrammi in un foglio unico.
+# di qui esce con lo stesso stile (le impostazioni stanno in `stile_animundi.py`).
+# Il passo 2 (monta_atlante.py) monta i fotogrammi in un foglio unico.
 import bpy, math, sys, os, json
-from mathutils import Vector
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import stile_animundi as stile
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def arg(name, default):
@@ -15,63 +22,36 @@ OUT = arg("--out", "/tmp/sprite_out")
 NAME = arg("--name", "animal")
 SIZE = int(arg("--size", "96"))           # lato del fotogramma in pixel (resa a 2x e poi ridotta)
 DIRS = int(arg("--dirs", "8"))
+# Modello da importare (un .glb/.gltf/.blend); senza, si usa quello già aperto da riga di comando.
+MODELLO = arg("--model", "")
+# Come si prendono i colori: `material` (come la pecora), `srgb`, `texture` (tavolozze Kenney).
+COLORI = arg("--colori", "material")
+# Oggetti da non rendere (per esempio l'ombra «Icosphere» delle Mini Characters).
+NASCONDI = [n for n in arg("--hide", "").split(",") if n]
 # animazione del modello -> (nome nel gioco, quanti fotogrammi tenere, ciclica)
 ANIMS = json.loads(arg("--anims", json.dumps({
     "Idle": ["idle", 4, True], "Walk": ["walk", 8, True], "Run": ["run", 6, True], "Death": ["dead", 5, False]})))
+
+if MODELLO:
+    stile.svuota_scena()
+    stile.importa_modello(MODELLO)
+if NASCONDI:
+    tolti = stile.nascondi(NASCONDI)
+    print("TOLTI", tolti)
 
 scene = bpy.context.scene
 arm = next(o for o in scene.objects if o.type == "ARMATURE")
 meshes = [o for o in scene.objects if o.type == "MESH"]
 
-# --- Stile: motore Workbench, colori piatti del materiale, luce di studio fissa, contorno leggero.
-scene.render.engine = "BLENDER_WORKBENCH"
-sh = scene.display.shading
-sh.light = "STUDIO"
-sh.color_type = "MATERIAL"
-sh.show_shadows = True
-sh.shadow_intensity = 0.35
-sh.show_cavity = False
-sh.show_object_outline = True
-sh.object_outline_color = (0.10, 0.08, 0.06)
-scene.display.light_direction = (0.45, -0.35, 0.82)   # luce da nord-ovest, come le facce chiare del terreno
-scene.render.film_transparent = True
-scene.render.resolution_x = SIZE * 2
-scene.render.resolution_y = SIZE * 2
-scene.render.image_settings.file_format = "PNG"
-scene.render.image_settings.color_mode = "RGBA"
-scene.view_settings.view_transform = "Standard"
-scene.view_settings.exposure = 1.0
+# --- Stile: motore Workbench, luce di studio fissa, contorno leggero (stile_animundi.py).
+stile.applica_stile(scene, SIZE, COLORI)
 
 # --- Grandezza del modello (posa di riposo), per inquadrarlo sempre uguale.
-def bounds():
-    pts = []
-    dg = bpy.context.evaluated_depsgraph_get()
-    for m in meshes:
-        ev = m.evaluated_get(dg)
-        pts += [ev.matrix_world @ Vector(c) for c in ev.bound_box]
-    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-    return lo, hi
-lo, hi = bounds()
-center = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0.0))
-radius = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
+lo, hi = stile.bounds(meshes)
+center, radius = stile.centro_e_raggio(lo, hi)
 
-# --- Camera ortogonale isometrica 2:1 (alzo 60° dalla verticale = asin(0.5) sull'orizzonte).
-cam_data = bpy.data.cameras.new("IsoCam")
-cam_data.type = "ORTHO"
-cam_data.ortho_scale = radius * 1.55
-cam = bpy.data.objects.new("IsoCam", cam_data)
-scene.collection.objects.link(cam)
-scene.camera = cam
-elev = math.radians(60.0)
-azim = math.radians(45.0)
-dist = radius * 6
-cam.location = center + Vector((math.sin(azim) * math.sin(elev) * dist,
-                                -math.cos(azim) * math.sin(elev) * dist,
-                                math.cos(elev) * dist))
-cam.rotation_euler = (elev, 0.0, azim)
-# i piedi (z=0 al centro) cadono a questo punto dell'immagine: lo salva il JSON come «ancora»
-cam.data.shift_y = 0.18
+# --- Camera ortogonale isometrica 2:1 (alzo 60° dalla verticale = 30° sull'orizzonte).
+stile.crea_camera(scene, center, radius)
 
 # --- Pivot per girare l'animale nelle 8 direzioni.
 pivot = bpy.data.objects.new("Pivot", None)
@@ -79,6 +59,8 @@ scene.collection.objects.link(pivot)
 pivot.location = center
 arm.parent = pivot
 arm.location = arm.location - center
+if arm.animation_data is None:
+    arm.animation_data_create()
 
 os.makedirs(OUT, exist_ok=True)
 meta = {"name": NAME, "frame_size": SIZE, "dirs": DIRS, "anims": {}}

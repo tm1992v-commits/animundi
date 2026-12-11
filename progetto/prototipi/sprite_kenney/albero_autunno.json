@@ -1,0 +1,46 @@
+{
+ "name": "albero_autunno",
+ "frame_w": 37,
+ "frame_h": 76,
+ "dirs": 4,
+ "anchor": [
+  18.5,
+  70.0
+ ],
+ "anims": {
+  "still": {
+   "frames": 1,
+   "loop": true,
+   "fps": 8,
+   "cells": [
+    [
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     [
+      37,
+      0
+     ]
+    ],
+    [
+     [
+      74,
+      0
+     ]
+    ],
+    [
+     [
+      111,
+      0
+     ]
+    ]
+   ]
+  }
+ },
+ "source": "Kenney (CC0 1.0), resa con strumenti/fabbrica_sprite",
+ "modulo_px": 68.38,
+ "scale": 0.702
+}

@@ -8,6 +8,9 @@ from PIL import Image
 
 src, out = sys.argv[1], sys.argv[2]
 scale = float(sys.argv[sys.argv.index("--scale") + 1]) if "--scale" in sys.argv else 0.5
+# Chi ha reso i fotogrammi: finisce nel JSON (voce «source»).
+SOURCE = (sys.argv[sys.argv.index("--source") + 1] if "--source" in sys.argv
+          else "Quaternius – LowPoly Animated Animals (CC0 1.0), resa con strumenti/fabbrica_sprite")
 meta = json.load(open(os.path.join(src, "meta.json")))
 files = {}
 box = None
@@ -49,6 +52,11 @@ sheet.save(out + ".png", optimize=True)
 data = {"name": meta["name"], "frame_w": fw, "frame_h": fh, "dirs": meta["dirs"],
         "anchor": [round((foot[0] - box[0]) * scale, 1), round((foot[1] - box[1]) * scale, 1)],
         "anims": {a: dict(meta["anims"][a], cells=frames[a]) for a in frames},
-        "source": "Quaternius – LowPoly Animated Animals (CC0 1.0), resa con strumenti/fabbrica_sprite"}
+        "source": SOURCE}
+# Se chi ha reso gli oggetti ha misurato quanto è grande un modulo (una casella
+# del gioco) e con che scala va disegnato, il foglio se lo porta dietro.
+for extra in ("modulo_px", "scale"):
+    if extra in meta:
+        data[extra] = meta[extra]
 json.dump(data, open(out + ".json", "w"), indent=1)
 print("atlante", sheet.size, "fotogrammi", n, "riquadro", fw, "x", fh, "KB", os.path.getsize(out + ".png") // 1024)
