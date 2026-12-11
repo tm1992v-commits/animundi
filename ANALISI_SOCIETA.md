@@ -147,6 +147,10 @@ Ognuno è diviso in parti piccole per DeepSeek Flash («codice entro il passo 20
 test, misure e foto prima di passare alla successiva.
 
 ## 5. Espansione (Fase E), solo dopo il prototipo approvato
+0. **Economia col denaro (E1, approvata da Carmelo l'11/12, subito dopo S2):** ognuno guadagna dalle sue attività,
+   vende e compra al mercato, i prezzi seguono domanda e offerta. Da tradurre, non inventare: «Emergent Economies for
+   Role Playing Games» (Doran e Parberry, 2010) e la sua versione aperta BazaarBot (Lars Doucet; licenza da verificare
+   prima dell'uso). Serve a ladri, ricchi e poveri, pirati, commercio e guerre.
 1. **Proprietà ed eredità** (idea 12): beni di famiglia, case, eredità alla morte → ricchezza, famiglie influenti.
 2. **Obiettivi personali** (`goals`) e prestigio.
 3. **Giustizia a livelli:** il capo, poi le guardie, le indagini, la prigione, l'esilio. Il livello dipende dalla
