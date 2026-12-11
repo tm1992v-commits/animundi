@@ -30,9 +30,16 @@ extends Node2D
 ## Serve alle foto dei luoghi: dopo qualche giorno di ricordi il luogo sacro o
 ## maledetto può nascere. Solo in modalità foto, come `--days`.
 ##
-## Tocco e clic: prima si cerca una persona vicino al punto (e si apre la sua
-## scheda), altrimenti si apre il pannello della casella. Trascinare la mappa
-## interrompe l'inseguimento di una persona.
+## Con `--motion=FILE.png` (dopo `--`) il mondo gira a 1x e si salva una striscia
+## di sei fotogrammi consecutivi di una persona che cammina, a un sesto di secondo
+## l'uno dall'altro: serve a far vedere che il passo è fluido. La finestra deve
+## essere vera (in `--headless` non si disegna); con `--size=480x320` si vede la
+## stessa striscia su uno schermo da telefono.
+##
+## Tocco e clic: prima si cerca una persona dove si vede (la figura disegnata, che
+## camminando sta fra due caselle) e si apre la sua scheda, altrimenti si apre il
+## pannello della casella. Trascinare la mappa interrompe l'inseguimento di una
+## persona, che la camera segue con una scivolata morbida.
 
 const SKY_COLOR: Color = Color("#182242")   # 24, 34, 66 come l'esempio
 ## Fotogrammi di attesa prima di salvare la foto: la scena deve essere finita.
@@ -67,6 +74,10 @@ const PHOTO_HARM_AMOUNT: float = 0.3
 const MAX_PHOTO_MIRACLES: int = 120
 ## Quante caselle attorno alla piazza si guardano per `--select=nearest`.
 const SELECT_RADIUS: int = 64
+## Quanta tolleranza ha il dito attorno a una figura, in **pixel di schermo**
+## (la figurina è alta una quindicina di unità del mondo: a zoom 2,5 sono una
+## quarantina di pixel). Si converte in unità del mondo con lo zoom in uso.
+const TAP_TOLERANCE_PX: float = 14.0
 ## Tetto ai giorni chiesti con `--days`: oltre, la foto metterebbe troppo a
 ## venire (un anno di mondo sono più di cinquantamila tick).
 const MAX_PHOTO_DAYS: int = 365
@@ -79,6 +90,31 @@ const MIRACLE_SEPARATOR: String = ":"
 ## Separatore decimale che si accetta in `--zoom` (la virgola, all'italiana).
 const DECIMAL_COMMA: String = ","
 const DECIMAL_POINT: String = "."
+
+## Prova visiva del movimento fluido: `--motion=FILE.png` (dopo `--`) salva una
+## striscia di fotogrammi consecutivi di **una** persona che cammina, a un sesto di
+## secondo l'uno dall'altro (a 1x un passo dura un secondo, quindi si vedono sei
+## posizioni intermedie dello stesso passo). La finestra deve essere vera: in
+## `--headless` non si disegna.
+const ARG_MOTION: String = "--motion="
+const MOTION_FRAMES: int = 6
+const MOTION_STEP_SECONDS: float = 1.0 / 6.0
+## Colonne della striscia (le righe vengono di conseguenza: sei fotogrammi in due
+## righe da tre, che a 1280×720 fanno sei riquadri da 426×360).
+const MOTION_COLUMNS: int = 3
+@warning_ignore("integer_division")
+const MOTION_ROWS: int = MOTION_FRAMES / MOTION_COLUMNS
+## Zoom della prova: la figurina è alta un quindicina di unità del mondo, quindi
+## qui si vede alta un settantina di pixel e il passo si legge bene.
+const MOTION_ZOOM: float = 5.0
+## Fotogrammi di assestamento prima del primo scatto (la scena deve essere finita).
+const MOTION_SETTLE_FRAMES: int = 20
+## Passi di cammino che la persona scelta deve avere ancora davanti: un secondo di
+## cammino non deve finire a metà striscia. Se nessuno li ha, si fa girare un po'
+## il mondo e si riprova.
+const MOTION_MIN_STEPS: int = 8
+const MOTION_SEARCH_TICKS: int = 40
+const MOTION_SEARCH_TRIES: int = 12
 
 var runner: SimulationRunner = null
 var renderer: TerrainRenderer = null
@@ -115,13 +151,22 @@ var _window_size: Vector2i = Vector2i.ZERO
 var _mouse_preview: bool = false
 ## Persona che la camera sta seguendo (-1 = nessuna).
 var _follow_id: int = NO_VALUE
+## Prova del movimento: file da salvare, fotogrammi già presi e loro punti.
+var _motion_path: String = ""
+var _motion_frames: Array[Image] = []
+var _motion_points: Array[Vector2] = []
+## Tempo reale accumulato dall'ultimo scatto e fotogrammi di assestamento.
+var _motion_clock: float = 0.0
+var _motion_settle: int = 0
+## Persona fotografata (-1 = nessuna).
+var _motion_walker: int = NO_VALUE
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(SKY_COLOR)
 	_read_arguments()
 	_apply_window_size()
 	_apply_language()
-	_mouse_preview = not DisplayServer.is_touchscreen_available()
+	_mouse_preview = not DisplayServer.is_touchscreen_available() and _motion_path.is_empty()
 	runner = SimulationRunner.new()
 	add_child(runner)
 	_cast_miracles()
@@ -150,6 +195,7 @@ func _ready() -> void:
 	people.terrain = runner.terrain
 	people.clock = runner.world.clock
 	people.camera = camera
+	people.runner = runner
 	add_child(people)
 	people.setup(runner.life, runner.terrain, runner.world.clock,
 			runner.world.events)
@@ -168,11 +214,15 @@ func _ready() -> void:
 	runner.world_replaced.connect(_on_world_replaced)
 	_apply_select()
 	_apply_photo_panel()
+	_start_motion_photo()
 
-func _process(_delta: float) -> void:
-	_follow_tick()
+func _process(delta: float) -> void:
+	_follow_tick(delta)
 	if _mouse_preview:
 		_update_hovered_cell()
+	if not _motion_path.is_empty():
+		_motion_tick(delta)
+		return
 	if _screenshot_path.is_empty():
 		return
 	_screenshot_frames += 1
@@ -203,8 +253,7 @@ func _update_hovered_cell() -> void:
 func _cell_at_screen(screen_point: Vector2) -> Vector2i:
 	if runner == null or runner.terrain == null or runner.terrain.map == null:
 		return Vector2i(-1, -1)
-	var world: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * screen_point
-	var local: Vector2 = renderer.to_local(world)
+	var local: Vector2 = _local_point(screen_point)
 	var map: TerrainMap = runner.terrain.map
 	var cell: Vector2i = Iso.screen_to_tile(local, Callable(self, "_height_at"),
 			runner.terrain.max_height())
@@ -212,27 +261,43 @@ func _cell_at_screen(screen_point: Vector2) -> Vector2i:
 		return Vector2i(-1, -1)
 	return cell
 
+## Punto del mondo (le coordinate in cui si disegna) sotto un punto dello
+## schermo: è lì che si cercano le figure. Solo lettura.
+func _local_point(screen_point: Vector2) -> Vector2:
+	if renderer == null:
+		return screen_point
+	return renderer.to_local(get_viewport().get_canvas_transform().affine_inverse()
+			* screen_point)
+
 ## Altezza della casella, usata dalla proiezione inversa (solo lettura).
 func _height_at(x: int, y: int) -> int:
 	if runner == null or runner.terrain == null or runner.terrain.map == null:
 		return NO_VALUE
 	return runner.terrain.map.get_height(x, y)
 
-## Tocco o clic sulla mappa: prima la persona (se c'è), poi la casella; fuori
-## dalla terra si chiude il pannello della casella.
+## Tocco o clic sulla mappa: prima la persona (dove si vede), poi la casella;
+## fuori dalla terra si chiude il pannello della casella.
 func _on_tapped(screen_point: Vector2) -> void:
-	if hud == null:
+	if hud == null or runner == null or runner.life == null:
 		return
 	var cell: Vector2i = _cell_at_screen(screen_point)
-	if cell.x < 0:
-		hud.hide_cell()
-		return
-	var person: int = TapTarget.pick(runner.life, cell)
+	var person: int = TapTarget.pick_at_point(people, runner.life,
+			_local_point(screen_point), TAP_TOLERANCE_PX * _world_per_pixel(), cell)
 	if person >= 0:
 		hud.show_person(person)
 		return
+	if cell.x < 0:
+		hud.hide_cell()
+		return
 	var map: TerrainMap = runner.terrain.map
 	hud.show_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
+
+## Quante unità del mondo vale un pixel di schermo con lo zoom in uso: serve a
+## dare al dito la stessa tolleranza a qualunque zoom.
+func _world_per_pixel() -> float:
+	if people != null:
+		return people.world_per_pixel()
+	return 1.0
 
 ## La Cronaca ha chiesto di vedere un luogo: la camera ci va sopra (e i pannelli
 ## si chiudono, così la mappa si vede).
@@ -261,6 +326,7 @@ func _on_world_replaced() -> void:
 	day_night.clock = runner.world.clock
 	if people != null:
 		people.camera = camera
+		people.runner = runner
 		people.setup(runner.life, runner.terrain, runner.world.clock,
 				runner.world.events)
 	if village != null:
@@ -369,6 +435,8 @@ func _read_arguments() -> void:
 			_lang = language_from(argument.trim_prefix(ARG_LANG))
 		elif argument.begins_with(ARG_ZOOM):
 			_zoom = zoom_from(argument.trim_prefix(ARG_ZOOM))
+		elif argument.begins_with(ARG_MOTION):
+			_motion_path = argument.trim_prefix(ARG_MOTION)
 		elif argument.begins_with(ARG_SCROLL):
 			_scroll_belief = argument.trim_prefix(ARG_SCROLL).strip_edges().to_lower() \
 					== SCROLL_BELIEF
@@ -444,8 +512,10 @@ func _apply_photo_panel() -> void:
 	elif _panel_mode == PANEL_BOOK:
 		hud.show_book()
 
-## La camera segue la persona scelta, sulla posizione che si vede davvero.
-func _follow_tick() -> void:
+## La camera segue la persona scelta, sulla posizione che si vede davvero e con
+## una scivolata morbida (la figura si muove già fluida: la camera non deve
+## scattare né quando la si prende in consegna né quando la figura salta).
+func _follow_tick(delta: float) -> void:
 	if _follow_id < 0 or camera == null or people == null or runner == null:
 		return
 	if not bool(runner.life.person_info(_follow_id).get("alive", false)):
@@ -453,7 +523,8 @@ func _follow_tick() -> void:
 		return
 	if people.shown_cell(_follow_id).x < 0.0:
 		return
-	camera.position = people.shown_screen_position(_follow_id)
+	var view: Vector2 = get_viewport_rect().size / camera.zoom.x
+	camera.follow_point(people.shown_screen_position(_follow_id), delta, view.x * 0.5)
 
 ## Il giocatore ha chiesto di seguire una persona: se è già quella, smette.
 func _on_follow_requested(person: int) -> void:
@@ -553,3 +624,154 @@ func _apply_photo_time() -> void:
 	var hour: int = _start_hour if _start_hour != NO_VALUE else clock.hour()
 	clock.tick = clock.year() * WorldClock.TICKS_PER_YEAR + season * WorldClock.TICKS_PER_SEASON \
 			+ hour * WorldClock.TICKS_PER_HOUR
+
+# --- prova del movimento fluido ----------------------------------------------
+
+## Prepara la striscia del movimento: il mondo gira a 1x (un passo al secondo) e
+## fra qualche fotogramma si comincia a scattare.
+func _start_motion_photo() -> void:
+	if _motion_path.is_empty():
+		return
+	runner.set_speed(1)
+	_motion_settle = MOTION_SETTLE_FRAMES
+
+## Un fotogramma della prova: si aspetta l'assestamento, si sceglie la persona da
+## fotografare e poi si scatta uno ogni `MOTION_STEP_SECONDS` secondi reali.
+func _motion_tick(delta: float) -> void:
+	if _motion_settle > 0:
+		_motion_settle -= 1
+		if _motion_settle == 0 and not _begin_motion_photo():
+			get_tree().quit(1)
+		return
+	if _motion_walker < 0 or _motion_frames.size() >= MOTION_FRAMES:
+		_finish_motion_photo()
+		return
+	_motion_clock += maxf(delta, 0.0)
+	if not _motion_frames.is_empty() and _motion_clock < MOTION_STEP_SECONDS:
+		return
+	# Il primo scatto è subito; i successivi ogni sesto di secondo esatto.
+	_motion_clock = 0.0 if _motion_frames.is_empty() \
+			else _motion_clock - MOTION_STEP_SECONDS
+	_capture_motion_frame()
+
+## Sceglie chi cammina (con un secondo di cammino davanti) e mette la camera su di
+## lui allo zoom della prova. Falso se non c'è nessuno da fotografare.
+func _begin_motion_photo() -> bool:
+	if people == null or runner == null or runner.life == null or camera == null:
+		return false
+	_motion_walker = _motion_walker_id()
+	if _motion_walker < 0:
+		push_error("Movimento: nessuno sta camminando, niente da fotografare")
+		return false
+	if hud != null:
+		hud.close_panels()
+		hud.hide_cell()
+	people.select(_motion_walker)
+	camera.zoom = Vector2(MOTION_ZOOM, MOTION_ZOOM)
+	camera.position = people.shown_screen_position(_motion_walker)
+	print("movimento: persona %d, zoom %.1f, %d fotogrammi ogni %.3f s"
+			% [_motion_walker, MOTION_ZOOM, MOTION_FRAMES, MOTION_STEP_SECONDS])
+	return true
+
+## Prima persona che sta camminando e ha ancora abbastanza strada davanti, la più
+## vicina alla piazza (così si vede sul terreno del villaggio). Se nessuno sta
+## camminando si fa girare un po' il mondo e si riprova.
+func _motion_walker_id() -> int:
+	for _attempt: int in range(MOTION_SEARCH_TRIES):
+		var population: LifePopulation = runner.life.population
+		var info: Dictionary = runner.life.village_info()
+		var plaza_x: int = int(info.get("plaza_x", 0))
+		var plaza_y: int = int(info.get("plaza_y", 0))
+		var best: int = NO_VALUE
+		var best_distance: int = 1 << 30
+		for id: int in runner.life.alive_ids():
+			if int(population.target_x[id]) < 0 or int(population.indoors[id]) != 0:
+				continue
+			var left: int = population.path[id].size() - int(population.path_step[id])
+			if left < MOTION_MIN_STEPS:
+				continue
+			var distance: int = absi(int(population.pos_x[id]) - plaza_x) \
+					+ absi(int(population.pos_y[id]) - plaza_y)
+			if distance < best_distance:
+				best_distance = distance
+				best = id
+		if best >= 0:
+			return best
+		runner.world.run(MOTION_SEARCH_TICKS)
+	return NO_VALUE
+
+## Scatta un fotogramma della finestra e ricorda dove sta la persona: alla fine
+## serve a ritagliare tutti i riquadri attorno allo stesso punto.
+func _capture_motion_frame() -> void:
+	var viewport: Viewport = get_viewport()
+	var texture: ViewportTexture = null if viewport == null else viewport.get_texture()
+	var image: Image = null if texture == null else texture.get_image()
+	if image == null:
+		push_error("Movimento: la finestra non ha dato un'immagine (in --headless non si disegna)")
+		get_tree().quit(1)
+		return
+	_motion_frames.append(image)
+	var canvas: Transform2D = viewport.get_canvas_transform()
+	_motion_points.append(canvas * people.shown_screen_position(_motion_walker))
+	print("movimento: fotogramma %d preso al tempo %.3f s" % [_motion_frames.size(),
+			float(_motion_frames.size() - 1) * MOTION_STEP_SECONDS])
+
+## Mette i fotogrammi in fila (ritagliati attorno alla camminata, così la figura
+## si vede muovere) e salva l'immagine.
+func _finish_motion_photo() -> void:
+	if not _motion_path.is_empty():
+		var strip: Image = _motion_strip()
+		if strip == null:
+			get_tree().quit(1)
+			return
+		var saved: int = strip.save_png(_motion_path)
+		if saved != OK:
+			push_error("Movimento: salvataggio fallito in %s (errore %d)"
+					% [_motion_path, saved])
+			get_tree().quit(1)
+			return
+		print("Movimento: %s (%dx%d)" % [_motion_path, strip.get_width(),
+				strip.get_height()])
+	_motion_path = ""
+	get_tree().quit(0)
+
+## La striscia vera e propria: ogni fotogramma ritagliato attorno alla camminata,
+## in `MOTION_COLUMNS` colonne. Null se i fotogrammi non ci sono.
+func _motion_strip() -> Image:
+	if _motion_frames.is_empty() or _motion_frames.size() < MOTION_FRAMES:
+		push_error("Movimento: fotogrammi presi %d su %d" % [_motion_frames.size(),
+				MOTION_FRAMES])
+		return null
+	var size: Vector2i = _motion_frames[0].get_size()
+	var crop: Vector2i = Vector2i(size.x / MOTION_COLUMNS, size.y / MOTION_ROWS)
+	var frame: Rect2i = _motion_crop_rect(crop, size)
+	var strip: Image = Image.create(crop.x * MOTION_COLUMNS, crop.y * MOTION_ROWS, false,
+			_motion_frames[0].get_format())
+	for index: int in range(MOTION_FRAMES):
+		var part: Image = _motion_frames[index].get_region(frame)
+		if part == null:
+			continue
+		var column: int = index % MOTION_COLUMNS
+		@warning_ignore("integer_division")
+		var row: int = index / MOTION_COLUMNS
+		strip.blit_rect(part, Rect2i(Vector2i.ZERO, crop),
+				Vector2i(column * crop.x, row * crop.y))
+	# La finestra intera, come dice il nome del file (i riquadri sono arrotondati
+	# alla casella intera, quindi la striscia può essere di qualche pixel più
+	# stretta).
+	if strip.get_size() != size:
+		strip.resize(size.x, size.y, Image.INTERPOLATE_BILINEAR)
+	return strip
+
+## Il riquadro da ritagliare in ogni fotogramma: sempre lo stesso, centrato su
+## dove è passata la persona, così nella striscia la si vede spostarsi.
+func _motion_crop_rect(crop: Vector2i, size: Vector2i) -> Rect2i:
+	var lowest: Vector2 = Vector2(INF, INF)
+	var highest: Vector2 = Vector2(-INF, -INF)
+	for point: Vector2 in _motion_points:
+		lowest = Vector2(minf(lowest.x, point.x), minf(lowest.y, point.y))
+		highest = Vector2(maxf(highest.x, point.x), maxf(highest.y, point.y))
+	var centre: Vector2 = (lowest + highest) * 0.5
+	var left: int = clampi(int(centre.x) - crop.x / 2, 0, maxi(size.x - crop.x, 0))
+	var top: int = clampi(int(centre.y) - crop.y / 2, 0, maxi(size.y - crop.y, 0))
+	return Rect2i(Vector2i(left, top), crop)

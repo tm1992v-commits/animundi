@@ -12,9 +12,10 @@ extends Node2D
 ## Dentro il gruppo le persone si disegnano dalla più lontana alla più vicina.
 ##
 ## Si disegnano solo le persone dentro lo schermo; le posizioni si leggono dai
-## dati della simulazione e si inseguono con un'interpolazione morbida, così fra
-## un tick e l'altro il passo non scatta. Non si crea e non si modifica niente
-## nella simulazione: quello che si legge è solo letto.
+## dati della simulazione e le insegue `SmoothMotion`, che fra un tick e l'altro
+## mette la figura a metà strada fra la casella da cui è partita e quella dove
+## arriva (salite comprese): il passo non scatta più. Non si crea e non si
+## modifica niente nella simulazione: quello che si legge è solo letto.
 
 ## Figura (unità dell'esempio di stile ridotte al nostro quadretto): ombra,
 ## corpo e testa.
@@ -55,10 +56,10 @@ const WALK_SPEED: float = 9.0
 ## Sali dell'hash per la fase di ogni persona.
 const SALT_WALK_PHASE: int = 41
 
-## Interpolazione morbida: quanto in fretta la figura raggiunge la casella vera
-## (1/s) e oltre quanti passi si salta direttamente (alle velocità alte).
-const SMOOTHING: float = 14.0
-const SNAP_CELLS: float = 2.5
+## Quanti tick al secondo vale il mondo quando non c'è un `SimulationRunner` da
+## leggere (prove di disegno): 1x, un tick ogni secondo reale.
+const DEFAULT_TICKS_PER_SECOND: int = 1
+
 ## Margine (pixel) attorno allo schermo entro cui una persona si disegna lo
 ## stesso: una figura alta non deve sparire appena esce.
 const VISIBLE_MARGIN: float = 24.0
@@ -157,6 +158,9 @@ var terrain: TerrainSystem = null
 var clock: WorldClock = null
 ## Camera: se c'è, si disegnano solo le persone dentro lo schermo.
 var camera: Camera2D = null
+## Motore del mondo: serve solo alla sua velocità pubblica (`speed`), per sapere
+## quanto dura un tick nel disegno. Non si tocca niente: si legge e basta.
+var runner: SimulationRunner = null
 ## Registro degli eventi del mondo: serve solo a leggere i poteri divini nuovi
 ## (`divine_heal`, `divine_harm`, `divine_kill`) e accenderne l'effetto. Nessuno
 ## chiama il disegno dall'interfaccia: l'effetto parte anche per comandi
@@ -178,9 +182,21 @@ var draw_usec_total: int = 0
 var draw_samples: int = 0
 
 var _layers: Array[PersonLayer] = []
-## Posizione mostrata (in caselle, anche frazionaria) di ogni persona.
+## Passo fluido di ogni persona: partenza, arrivo, avanzamento e verso.
+var _motion: SmoothMotion = SmoothMotion.new()
+## Posizione mostrata (in caselle, anche frazionaria) di ogni persona: è la
+## casella dei piedi della figura disegnata, che sta fra due caselle mentre
+## cammina. Serve all'ordine di profondità, al chunk e alla camera che segue.
 var _shown_x: PackedFloat32Array = PackedFloat32Array()
 var _shown_y: PackedFloat32Array = PackedFloat32Array()
+## Casella da cui è cominciato il passo e casella dove finisce: la posizione
+## mostrata è quella fra le due, così l'ordine di profondità ragiona in caselle
+## come sempre (l'altezza serve solo al punto da disegnare).
+var _from_cell: PackedVector2Array = PackedVector2Array()
+var _goal_cell: PackedVector2Array = PackedVector2Array()
+## Punto del mondo (altezza compresa) dove ogni persona è diretta. Quando cambia,
+## la figura riparte dalla posizione disegnata in quel momento.
+var _goal: PackedVector2Array = PackedVector2Array()
 ## Fase del dondolio di ogni persona (radianti).
 var _walk_phase: PackedFloat32Array = PackedFloat32Array()
 ## Effetti accesi, uno per persona colpita: tipo, tempo trascorso, punto ai
@@ -578,7 +594,13 @@ func setup(life_system: LifeSystem, terrain_system: TerrainSystem,
 	_effects.clear()
 	_shown_x = PackedFloat32Array()
 	_shown_y = PackedFloat32Array()
+	_from_cell = PackedVector2Array()
+	_goal_cell = PackedVector2Array()
 	_walk_phase = PackedFloat32Array()
+	# Mondo nuovo o salvataggio appena caricato: nessuna figura deve scivolare
+	# dalla casella che aveva nel mondo di prima.
+	_goal = PackedVector2Array()
+	_motion.reset()
 	_build_layers()
 
 ## Sceglie la persona da evidenziare; un id che non esiste toglie la scelta.
@@ -601,17 +623,43 @@ func shown_cell(id: int) -> Vector2:
 ## disegna, quindi la camera che la segue punta sempre sulla figurina. (-1, -1)
 ## se l'id non esiste.
 func shown_screen_position(id: int) -> Vector2:
-	if id < 0 or id >= _shown_x.size() or terrain == null or terrain.map == null:
+	if not _motion.has(id):
 		return Vector2(-1.0, -1.0)
-	return _screen_point(terrain.map, _shown_x[id], _shown_y[id])
+	return _motion.position_of(id)
 
-## Punto sullo schermo (coordinate del mondo) di una casella frazionaria, alla
-## quota della casella più vicina.
-func _screen_point(map: TerrainMap, cell_x_float: float, cell_y_float: float) -> Vector2:
-	var cell_x: int = clampi(roundi(cell_x_float), 0, map.size - 1)
-	var cell_y: int = clampi(roundi(cell_y_float), 0, map.size - 1)
-	return Iso.tile_to_screen(cell_x_float + Iso.CELL_CENTER, cell_y_float + Iso.CELL_CENTER,
-			float(map.get_height(cell_x, cell_y)))
+## Secondi reali che dura un tick di mondo, cioè un passo: `1 / speed`. Zero col
+## mondo in pausa, così le figure si fermano dove sono e ripartono da lì. Senza
+## runner (prove di disegno) vale 1x.
+func seconds_per_tick() -> float:
+	if runner == null:
+		return 1.0 / float(DEFAULT_TICKS_PER_SECOND)
+	if runner.speed <= 0:
+		return 0.0
+	return 1.0 / float(runner.speed)
+
+## Id della persona disegnata più vicina a `world_point` (coordinate del mondo,
+## quelle in cui si disegna), entro `tolerance` unità; -1 se non c'è nessuno. La
+## distanza si misura sulla figura come si vede (dai piedi alla testa), quindi chi
+## sta attraversando due caselle si prende dove si vede, non dove arriverà.
+func person_near(world_point: Vector2, tolerance: float) -> int:
+	if life == null or terrain == null:
+		return -1
+	var best: int = -1
+	var best_distance: float = maxf(tolerance, 0.0)
+	var tick: int = 0 if clock == null else clock.tick
+	for id: int in life.alive_ids():
+		# Chi è dentro casa, arrivato alla porta, non si vede: non si prende.
+		if int(life.population.indoors[id]) != 0 and not _motion.is_moving(id):
+			continue
+		var feet: Vector2 = _drawn_point(id)
+		var scale: float = figure_scale(life.population.age_years(id, tick))
+		var head: Vector2 = feet + Vector2(0.0, (HEAD_CENTER_Y - HEAD_RADIUS) * scale)
+		var nearest: Vector2 = Geometry2D.get_closest_point_to_segment(world_point, feet, head)
+		var distance: float = world_point.distance_to(nearest)
+		if distance <= best_distance:
+			best_distance = distance
+			best = id
+	return best
 
 ## Fotografia di quello che è stato disegnato: un dizionario per persona, con il
 ## chunk in cui è finita, il punto ai piedi, i colori, la misura, la scelta e lo
@@ -635,9 +683,9 @@ func entries_snapshot() -> Array[Dictionary]:
 			})
 	return result
 
-## Rilegge le posizioni e riempie i gruppi. `delta` è il tempo reale trascorso,
-## usato solo per l'interpolazione morbida, per il dondolio e per gli effetti dei
-## poteri (che così si vedono anche col mondo in pausa).
+## Rilegge le posizioni e riempie i gruppi. `delta` è il tempo reale trascorso:
+## fa avanzare il passo fluido, il dondolio e gli effetti dei poteri (che così si
+## vedono anche col mondo in pausa). Niente viene scritto nella simulazione.
 func update_people(delta: float) -> void:
 	update_usec_last_frame = 0
 	drawn_last_frame = 0
@@ -651,38 +699,38 @@ func update_people(delta: float) -> void:
 	var map: TerrainMap = terrain.map
 	var population: LifePopulation = life.population
 	_ensure_capacity(population.count())
-	# Prima gli effetti: un potere andato a segno in questo tick deve accendersi
-	# subito, e il tremolio della figura colpita si disegna già in questo giro.
-	_read_events()
-	_advance_effects(delta)
 	for layer: PersonLayer in _layers:
 		layer.clear()
 	var ids: PackedInt32Array = life.alive_ids()
+	# 1. I poteri nuovi si accendono dove la figura si vede adesso.
+	_read_events()
+	# 2. Chi ha cambiato casella riparte dalla posizione disegnata in quel momento.
+	_follow_goals(ids, map, population)
+	# 3. Il tempo reale fa avanzare i passi (in pausa non avanza niente).
+	var seconds_per_tick: float = seconds_per_tick()
+	_motion.advance(delta, seconds_per_tick)
+	# 4. Tempo degli effetti e punto su cui si disegnano (adesso aggiornato, così
+	#    l'alone resta attaccato ai piedi anche mentre la figura cammina).
+	_advance_effects(delta)
 	var tick: int = 0 if clock == null else clock.tick
 	var visible: Rect2 = _visible_rect()
 	var cull: bool = cull_to_screen and visible.size.x > 0.0
 	var grown: Rect2 = visible.grow(VISIBLE_MARGIN) if cull else visible
+	var bobbing: bool = seconds_per_tick > 0.0
 	for id: int in ids:
-		# Chi è dentro casa non si disegna per strada: il dato lo decide la
+		var point: Vector2 = _motion.position_of(id)
+		var shown: Vector2 = _from_cell[id].lerp(_goal_cell[id], _motion.progress_of(id))
+		_shown_x[id] = shown.x
+		_shown_y[id] = shown.y
+		# Chi è dentro casa non si disegna per strada: sparisce arrivata alla
+		# porta (e ricompare sulla porta quando esce). Il dato lo decide la
 		# simulazione, qui si legge soltanto.
-		if int(population.indoors[id]) != 0:
+		if int(population.indoors[id]) != 0 and not _motion.is_moving(id):
 			continue
-		var goal: Vector2 = Vector2(float(population.pos_x[id]), float(population.pos_y[id]))
-		var shown: Vector2 = _smooth_position(id, goal, delta)
-		# Dondolio solo mentre la figura si muove davvero: con il mondo fermo le
-		# persone stanno ferme e una foto è identica alla successiva.
-		var walking: bool = population.target_x[id] >= 0 \
-				and shown.distance_squared_to(goal) > 0.0001
-		var phase: float = _walk_phase[id]
-		if walking and delta > 0.0:
-			phase = fmod(phase + delta * WALK_SPEED, TAU)
-			_walk_phase[id] = phase
-		var cell_x: int = clampi(roundi(shown.x), 0, map.size - 1)
-		var cell_y: int = clampi(roundi(shown.y), 0, map.size - 1)
-		var point: Vector2 = _screen_point(map, shown.x, shown.y)
 		if cull and not grown.has_point(point):
 			continue
-		var chunk: int = map.chunk_of(cell_x, cell_y)
+		var chunk: int = map.chunk_of(clampi(roundi(_shown_x[id]), 0, map.size - 1),
+				clampi(roundi(_shown_y[id]), 0, map.size - 1))
 		if chunk < 0 or chunk >= _layers.size():
 			continue
 		var layer: PersonLayer = _layers[chunk]
@@ -690,6 +738,13 @@ func update_people(delta: float) -> void:
 		var scale: float = figure_scale(age)
 		var skin: Color = figure_skin(age)
 		var action_id: int = clampi(int(population.action[id]), 0, ACTION_COLORS.size() - 1)
+		# Dondolio solo mentre la figura cammina davvero: con il mondo in pausa
+		# resta ferma (e una foto è identica alla successiva).
+		var walking: bool = bobbing and _motion.is_moving(id)
+		var phase: float = _walk_phase[id]
+		if walking and delta > 0.0:
+			phase = fmod(phase + delta * WALK_SPEED, TAU)
+			_walk_phase[id] = phase
 		var bob: Vector2 = Vector2.ZERO
 		if walking:
 			bob = Vector2(sin(phase * 0.5) * WALK_SWAY, -absf(sin(phase)) * WALK_BOB) * scale
@@ -709,6 +764,43 @@ func update_people(delta: float) -> void:
 		layer.queue_redraw()
 	_fill_effects_layer()
 	update_usec_last_frame = Time.get_ticks_usec() - started
+
+## Fissa il bersaglio del passo fluido di ogni persona viva: cambia solo quando
+## cambia la casella d'arrivo (o la sua altezza), così un tick che non sposta
+## nessuno non costa niente.
+func _follow_goals(ids: PackedInt32Array, map: TerrainMap,
+		population: LifePopulation) -> void:
+	for id: int in ids:
+		var cell_x: int = clampi(int(population.pos_x[id]), 0, map.size - 1)
+		var cell_y: int = clampi(int(population.pos_y[id]), 0, map.size - 1)
+		var goal: Vector2 = Iso.cell_center_to_screen(cell_x, cell_y,
+				float(map.get_height(cell_x, cell_y)))
+		if id < _goal.size() and _goal[id].is_equal_approx(goal) and _motion.has(id):
+			continue
+		if id < _goal.size():
+			_goal[id] = goal
+			# Il passo nuovo comincia dalla casella che si vede adesso (che
+			# camminando sta fra due caselle): niente salti all'indietro.
+			_from_cell[id] = Vector2(_shown_x[id], _shown_y[id])
+			_goal_cell[id] = Vector2(float(cell_x), float(cell_y))
+		if _motion.has(id):
+			_motion.set_target(id, goal)
+		else:
+			# Prima volta che si vede questa persona (nascita, mondo appena
+			# caricato): si mette subito dove sta, senza scivolare.
+			_motion.snap(id, goal)
+
+## Punto del mondo dove si disegna la persona `id` (coordinate del mondo). Se il
+## disegno non l'ha ancora vista, vale la casella della simulazione.
+func _drawn_point(id: int) -> Vector2:
+	if _motion.has(id):
+		return _motion.position_of(id)
+	if life == null or terrain == null or terrain.map == null or id < 0:
+		return Vector2.ZERO
+	var map: TerrainMap = terrain.map
+	var cell_x: int = clampi(int(life.population.pos_x[id]), 0, map.size - 1)
+	var cell_y: int = clampi(int(life.population.pos_y[id]), 0, map.size - 1)
+	return Iso.cell_center_to_screen(cell_x, cell_y, float(map.get_height(cell_x, cell_y)))
 
 # --- effetti dei poteri ------------------------------------------------------
 
@@ -748,15 +840,10 @@ func _figure_of(id: int) -> Dictionary:
 	if terrain == null or terrain.map == null or life == null:
 		return {}
 	var population: LifePopulation = life.population
-	var shown_x: float = float(population.pos_x[id])
-	var shown_y: float = float(population.pos_y[id])
-	if id < _shown_x.size():
-		shown_x = _shown_x[id]
-		shown_y = _shown_y[id]
 	var age: int = population.age_years(id, 0 if clock == null else clock.tick)
 	var action_id: int = clampi(int(population.action[id]), 0, ACTION_COLORS.size() - 1)
 	return {
-		"point": _screen_point(terrain.map, shown_x, shown_y),
+		"point": _drawn_point(id),
 		"scale": figure_scale(age),
 		"skin": figure_skin(age),
 		"body": ACTION_COLORS[action_id],
@@ -775,8 +862,8 @@ func _advance_effects(delta: float) -> void:
 			finished.append(id)
 			continue
 		effect["elapsed"] = elapsed
-		if id < _shown_x.size() and life != null and life.population.is_alive(id):
-			effect["point"] = _screen_point(terrain.map, _shown_x[id], _shown_y[id])
+		if life != null and life.population.is_alive(id):
+			effect["point"] = _drawn_point(id)
 	for id: int in finished:
 		_effects.erase(id)
 
@@ -845,21 +932,9 @@ func effect_snapshot() -> Array[Dictionary]:
 		})
 	return result
 
-## Posizione mostrata della persona `id`, inseguendo `goal` con un passo morbido
-## (e saltando direttamente se la distanza è troppa, come alle velocità alte).
-func _smooth_position(id: int, goal: Vector2, delta: float) -> Vector2:
-	var shown: Vector2 = Vector2(_shown_x[id], _shown_y[id])
-	if delta <= 0.0 or shown.is_equal_approx(goal):
-		shown = goal
-	elif shown.distance_to(goal) > SNAP_CELLS:
-		shown = goal
-	else:
-		shown = shown.lerp(goal, 1.0 - exp(-SMOOTHING * delta))
-	_shown_x[id] = shown.x
-	_shown_y[id] = shown.y
-	return shown
-
-## Fa crescere le tabelle delle posizioni mostrate quando nasce una persona.
+## Fa crescere le tabelle delle posizioni mostrate quando nasce una persona. Il
+## punto d'arrivo parte da «non si sa»: al primo giro la figura si mette subito
+## sulla sua casella, senza scivolarci da chissà dove.
 func _ensure_capacity(total: int) -> void:
 	if _shown_x.size() >= total:
 		return
@@ -873,6 +948,9 @@ func _ensure_capacity(total: int) -> void:
 			start_y = float(life.population.pos_y[id])
 		_shown_x.append(start_x)
 		_shown_y.append(start_y)
+		_from_cell.append(Vector2(start_x, start_y))
+		_goal_cell.append(Vector2(start_x, start_y))
+		_goal.append(Vector2(INF, INF))
 		_walk_phase.append(TAU * TerrainPalette.hash01(id, 0, SALT_WALK_PHASE))
 
 ## Rettangolo del mondo che la camera sta guardando; vuoto se non c'è camera.

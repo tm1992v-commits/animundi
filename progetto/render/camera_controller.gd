@@ -39,6 +39,10 @@ const FOCUS_REFERENCE_SHORT_SIDE: float = 720.0
 const KEY_PAN_SPEED: float = 900.0
 ## Margine attorno alla terraferma quando la camera la inquadra tutta.
 const FIT_MARGIN: float = 1.06
+## Rapidità (1/s) con cui la camera raggiunge il punto che sta seguendo: alta,
+## così mentre si cammina la figura resta al centro (a 1x lo scarto è di un pixel
+## o due) e un salto breve diventa una scivolata invece di uno scatto.
+const FOLLOW_RATE: float = 10.0
 ## Indice finto del mouse nei gesti (le dita hanno indici da 0 in su).
 const MOUSE_POINTER: int = -1
 
@@ -139,6 +143,16 @@ func fit_to_rect(world_rect: Rect2, viewport_size: Vector2, margin: float = FIT_
 ## Inquadra `world_rect` nella finestra vera (da chiamare quando si è in scena).
 func fit_to_viewport(world_rect: Rect2) -> void:
 	fit_to_rect(world_rect, get_viewport_rect().size)
+
+## Segue il punto `world_point` scivolandoci sopra invece di saltarci: `delta`
+## secondi reali. Oltre `snap_over` unità si va dritti (con zero non si salta
+## mai), altrimenti una persona presa in consegna dall'altra parte dell'isola
+## farebbe volare la vista per mezza mappa.
+func follow_point(world_point: Vector2, delta: float, snap_over: float = 0.0) -> void:
+	if delta <= 0.0 or (snap_over > 0.0 and position.distance_to(world_point) > snap_over):
+		position = world_point
+		return
+	position = position.lerp(world_point, 1.0 - exp(-FOLLOW_RATE * delta))
 
 ## Applica un gesto: spostamento, zoom attorno al perno o tocco.
 func _use(gesture: TouchGestures.Gesture) -> void:
