@@ -35,9 +35,16 @@
   «sentito dire» più debole), ricordi che sbiadiscono (~2 anni) e muoiono coi morti, evento `miracle_forgotten`,
   una riga per miracolo (tabelle limitate). **208/208 test**. Prova di Opus: 10 anni con 40 miracoli, 2 semi ripetuti
   → stessa storia; i racconti avvengono (fino a 10 ricordi «sentiti»). Costo misurato da DeepSeek: ~+9 % di CPU.
+- 11/12: compito 5c (DeepSeek Flash, rivisto da Opus): luoghi sacri (pietre chiare + fiamma) e maledetti (macchia
+  viola + pietre scure), nascono con ≥2 miracoli vicini e svaniscono col ricordo; comando `life_avoid_area`: si
+  evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
-- **Miracoli ricordati:** 5a e 5b fatti (11/12). Prossimo: **5c** luoghi sacri e maledetti, poi **5d** interfaccia
+- **DIFETTO segnalato da Carmelo (11/12):** cliccando Guarisci/Ferisci/Elimina «non succede assolutamente niente,
+  non si capisce se l'evento è avvenuto». Il comando funziona se chiamato (salute 1,00 → 0,65), ma: nessun segno
+  visibile sulla persona; il clic vero col mouse non è MAI stato provato dai test (chiamano la funzione). Da fare
+  PRIMA del 5d: effetto visibile + prova con clic vero dentro Godot.
+- **Miracoli ricordati:** 5a, 5b, 5c fatti (11/12). Prossimo: **5d** interfaccia
   (scheda persona con fede/paura/ricordi, Libro degli interventi con testimoni e «quanti ricordano», Cronaca con
   `miracle_witnessed`/`miracle_forgotten`, umore del villaggio). Da regolare dopo le prove: fede e paura salgono
   in fretta (3 doni ≈ 0,9) e calano piano. Funzioni pronte per il 5d: `miracle_info`, `miracles`, `faith_of`,

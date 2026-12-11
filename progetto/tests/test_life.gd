@@ -668,6 +668,232 @@ func test_names_json_matches_defaults() -> void:
 	assert_eq(names.surname(surname_stream), surname, "stesso seme, stesso cognome")
 	assert_true(not names.params.is_empty(), "i nomi hanno i loro parametri")
 
+## Il comando `life_avoid_area` è accettato con argomenti giusti (e li
+## aggiorna), rifiutato con argomenti sbagliati; `active: false` spegne l'area
+## senza toglierla dall'elenco.
+func test_avoid_area_command_accepts_and_rejects() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var plaza: Vector2i = life.village.plaza
+	var applied_before: int = _events_of_type(world, "command_applied").size()
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 7, "x": plaza.x + 3, "y": plaza.y, "radius": 2, "active": true},
+			world.clock.tick)
+	world.step()
+	var areas: Array[Dictionary] = life.avoid_areas()
+	assert_eq(areas.size(), 1, "il comando valido aggiunge un'area")
+	if not areas.is_empty():
+		assert_eq(int(areas[0]["area"]), 7, "con l'id del luogo")
+		assert_eq(Vector2i(int(areas[0]["x"]), int(areas[0]["y"])),
+				Vector2i(plaza.x + 3, plaza.y), "il centro chiesto")
+		assert_eq(int(areas[0]["radius"]), 2, "il raggio chiesto")
+		assert_true(bool(areas[0]["active"]), "e attiva")
+	assert_eq(_events_of_type(world, "command_applied").size(), applied_before + 1,
+			"un solo comando accettato")
+	var rejected_before: int = _events_of_type(world, "command_rejected").size()
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 2, "y": plaza.y, "radius": 1, "active": true}, world.clock.tick)
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 2, "x": "a", "y": plaza.y, "radius": 1, "active": true}, world.clock.tick)
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 2, "x": plaza.x, "y": plaza.y, "radius": -1, "active": true}, world.clock.tick)
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": -1, "x": plaza.x, "y": plaza.y, "radius": 1, "active": true}, world.clock.tick)
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 2, "x": plaza.x, "y": plaza.y, "radius": 1, "active": "sì"}, world.clock.tick)
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 2, "x": -5, "y": plaza.y, "radius": 1, "active": true}, world.clock.tick)
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 2, "x": plaza.x, "y": 9999, "radius": 1, "active": true}, world.clock.tick)
+	world.step()
+	assert_eq(_events_of_type(world, "command_rejected").size(), rejected_before + 7,
+			"sette comandi sbagliati vengono rifiutati")
+	assert_eq(life.avoid_areas().size(), 1, "e non aggiungono aree")
+	assert_false(life.apply_command(world, {"type": LifeSystem.COMMAND_AVOID_AREA, "args": {}}),
+			"senza argomenti il comando è rifiutato")
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 7, "x": plaza.x + 3, "y": plaza.y, "radius": 2, "active": false},
+			world.clock.tick)
+	world.step()
+	areas = life.avoid_areas()
+	assert_eq(areas.size(), 1, "l'area spenta resta nell'elenco")
+	if not areas.is_empty():
+		assert_false(bool(areas[0]["active"]), "con active falso")
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 7, "x": plaza.x + 3, "y": plaza.y, "radius": 2, "active": true},
+			world.clock.tick)
+	world.step()
+	assert_true(bool(life.avoid_areas()[0]["active"]), "e si può riaccendere")
+
+## Cerca un punto dove un'area non tocca nessuna casa ma è abbastanza vicina a
+## una casa perché i gironzolii dei suoi abitanti ci finiscano dentro.
+func _area_near_houses(life: LifeSystem) -> Vector2i:
+	var houses: Array[Dictionary] = life.houses()
+	var plaza: Vector2i = life.village.plaza
+	for distance: int in range(1, 15):
+		for dy: int in range(-distance, distance + 1):
+			var dx_span: int = distance - absi(dy)
+			for sx: int in [-1, 1]:
+				var dx: int = dx_span * sx
+				var cell: Vector2i = Vector2i(plaza.x + dx, plaza.y + dy)
+				if not life._walkable(cell.x, cell.y):
+					continue
+				var nearest: int = 999
+				var far_enough: bool = true
+				for house: Dictionary in houses:
+					var house_distance: int = absi(int(house["x"]) - cell.x) \
+							+ absi(int(house["y"]) - cell.y)
+					nearest = mini(nearest, house_distance)
+					if house_distance < 5:
+						far_enough = false
+				if far_enough and nearest <= 6:
+					return cell
+	return Vector2i(-1, -1)
+
+## Con un'area attiva, in trenta giorni di partita nessun gironzolio sceglie un
+## punto dentro l'area (e nemmeno la funzione chiamata a mano).
+func test_idle_targets_stay_out_of_active_areas() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var center: Vector2i = _area_near_houses(life)
+	assert_true(center.x >= 0, "c'è un punto adatto vicino alle case")
+	if center.x < 0:
+		return
+	var radius: int = 4
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 1, "x": center.x, "y": center.y, "radius": radius, "active": true},
+			world.clock.tick)
+	world.step()
+	assert_true(bool(life.avoid_areas()[0]["active"]), "l'area è attiva")
+	var idle_seen: int = 0
+	var inside: int = 0
+	for _day: int in range(30):
+		for _tick: int in range(WorldClock.TICKS_PER_DAY):
+			world.step()
+			for id: int in life.alive_ids():
+				if int(life.population.action[id]) != LifePopulation.ACTION_IDLE:
+					continue
+				var target_x: int = int(life.population.target_x[id])
+				var target_y: int = int(life.population.target_y[id])
+				if target_x < 0:
+					continue
+				idle_seen += 1
+				if absi(target_x - center.x) + absi(target_y - center.y) <= radius:
+					inside += 1
+	assert_true(idle_seen > 0, "in trenta giorni qualcuno gironzola davvero")
+	assert_eq(inside, 0, "nessun gironzolio sceglie un punto dentro l'area attiva")
+	# La stessa cosa chiamando la funzione a mano, con una casa vicina al bordo
+	# dell'area: i punti estratti dentro l'area tornano alla casa.
+	var person: int = -1
+	for id: int in life.alive_ids():
+		var house_index: int = int(life.population.house[id])
+		if house_index < 0:
+			continue
+		var home: Vector2i = life.village.house_position(house_index)
+		var distance: int = absi(home.x - center.x) + absi(home.y - center.y)
+		if distance >= 5 and distance <= 6:
+			person = id
+			break
+	assert_true(person >= 0, "c'è una persona con la casa vicino all'area")
+	if person >= 0:
+		var home: Vector2i = life.village.house_position(int(life.population.house[person]))
+		var stream: RandomNumberGenerator = RandomNumberGenerator.new()
+		stream.seed = 4242
+		var sampled_inside: int = 0
+		for _try: int in range(200):
+			var spot: Vector2i = life._idle_target(person, home.x, home.y, 20, stream)
+			if absi(spot.x - center.x) + absi(spot.y - center.y) <= radius:
+				sampled_inside += 1
+		assert_eq(sampled_inside, 0, "nemmeno a mano il gironzolio entra nell'area")
+
+## Il cibo dentro un'area si prende solo se non ce n'è un altro raggiungibile
+## nella ricerca normale.
+func test_food_inside_an_area_is_the_last_choice() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var nature: NatureSystem = world.get_system(NatureSystem.SYSTEM_NAME) as NatureSystem
+	var start: Vector2i = _food_corridor(life)
+	assert_true(start.x >= 0, "c'è un tratto di terra per la prova")
+	if start.x < 0:
+		return
+	nature._clear_plants()
+	nature._add_plant(start.x + 2, start.y, 50)
+	nature._add_plant(start.x + 5, start.y, 50)
+	assert_eq(life._search_food_from(start.x, start.y, -1), 0,
+			"senza aree si prende la pianta più vicina, quella dentro l'area futura")
+	assert_true(life.apply_command(world, {
+		"type": LifeSystem.COMMAND_AVOID_AREA,
+		"args": {"area": 1, "x": start.x + 2, "y": start.y, "radius": 1, "active": true},
+	}), "l'area si accende")
+	assert_eq(life._search_food_from(start.x, start.y, -1), 1,
+			"con l'area attiva si sceglie l'altra pianta raggiungibile")
+	nature.plant_food[1] = 0
+	assert_eq(life._search_food_from(start.x, start.y, -1), 0,
+			"se l'altra non ha cibo si torna a quella dentro l'area")
+	nature.plant_food[1] = 50
+	assert_true(life.apply_command(world, {
+		"type": LifeSystem.COMMAND_AVOID_AREA,
+		"args": {"area": 1, "x": start.x + 2, "y": start.y, "radius": 1, "active": false},
+	}), "l'area si spegne")
+	assert_eq(life._search_food_from(start.x, start.y, -1), 0,
+			"spenta l'area si torna alla pianta più vicina")
+
+## Primo tratto di sei caselle calpestabili in fila sulla stessa isola, a portata
+## di cammino dal magazzino.
+func _food_corridor(life: LifeSystem) -> Vector2i:
+	var map: TerrainMap = life._map
+	if map == null:
+		return Vector2i(-1, -1)
+	for y: int in range(map.size):
+		for x: int in range(map.size - 6):
+			if not life._walkable(x, y):
+				continue
+			var start_ground: int = life._ground_at(x, y)
+			if start_ground < 0 or start_ground > life._max_walk:
+				continue
+			var component: int = life._component_at(x, y)
+			var good: bool = true
+			for step: int in range(1, 7):
+				if not life._walkable(x + step, y) \
+						or life._component_at(x + step, y) != component:
+					good = false
+					break
+				var ground: int = life._ground_at(x + step, y)
+				if ground < 0 or ground > life._max_walk:
+					good = false
+					break
+			if good:
+				return Vector2i(x, y)
+	return Vector2i(-1, -1)
+
+## Le aree da evitare sono nello stato salvato e il mondo ripreso continua
+## identico.
+func test_avoid_areas_survive_save_and_resume() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var plaza: Vector2i = life.village.plaza
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 3, "x": plaza.x + 4, "y": plaza.y - 2, "radius": 4, "active": true},
+			world.clock.tick)
+	world.step()
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA,
+			{"area": 5, "x": plaza.x - 3, "y": plaza.y + 3, "radius": 2, "active": false},
+			world.clock.tick)
+	world.step()
+	world.run(500)
+	var saved_areas: Array[Dictionary] = life.avoid_areas()
+	assert_eq(saved_areas.size(), 2, "due aree, una attiva e una no")
+	var saved: Dictionary = world.to_dict()
+	var fresh: Array[SimSystem] = [TerrainSystem.new(), NatureSystem.new(), LifeSystem.new()]
+	var resumed: World = World.from_dict(saved, fresh)
+	var resumed_life: LifeSystem = _life_of(resumed)
+	assert_eq(resumed_life.avoid_areas(), saved_areas, "le aree sono nel salvataggio")
+	assert_eq(resumed.state_hash(), world.state_hash(), "il salvataggio torna identico")
+	world.run(500)
+	resumed.run(500)
+	assert_eq(resumed.state_hash(), world.state_hash(),
+			"dopo la ricarica il mondo continua allo stesso modo")
+
 ## Carica un file JSON; null se manca o è rotto.
 func _load_json(path: String) -> Variant:
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)

@@ -19,6 +19,10 @@ const NEW_KIND_PARAMS_PATH: String = "/tmp/animundi_test_belief_new_kind.json"
 const TALK_PARAMS_PATH: String = "/tmp/animundi_test_belief_talk.json"
 const SILENT_PARAMS_PATH: String = "/tmp/animundi_test_belief_silent.json"
 const OBLIVION_PARAMS_PATH: String = "/tmp/animundi_test_belief_oblivion.json"
+const PLACE_PARAMS_PATH: String = "/tmp/animundi_test_belief_place.json"
+## Persone messe in scena per un luogo di prova: bastano a superare la soglia
+## con due miracoli (ogni testimone vale 1,0 per miracolo).
+const PLACE_GROUP: int = 8
 
 ## Mondo completo come nel gioco: terreno, natura, vita e credenze.
 func _world_with_belief(seed_value: int,
@@ -99,6 +103,44 @@ func _heal_first(world: World) -> void:
 	var life: LifeSystem = _life_of(world)
 	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": life.alive_ids()[0]}, world.clock.tick)
 	world.step()
+
+## Parametri predefiniti senza racconti: i ricordi restano solo in chi era lì,
+## così i pesi dei luoghi si contano a mano.
+func _silent_params() -> Dictionary:
+	var params: Dictionary = BeliefSystem.DEFAULT_PARAMS.duplicate(true)
+	params["tell_chance"] = 0.0
+	return params
+
+## Mette un gruppo di persone su una casella e fa lì `times` miracoli dello
+## stesso tipo, uno per passo (il primo colpito è `ids[start]`, poi il
+## successivo). Ogni volta il gruppo torna sul posto, così i testimoni sono
+## sempre gli stessi.
+func _stage_cluster(world: World, ids: PackedInt32Array, start: int, count: int,
+		x: int, y: int, command_type: String, times: int) -> void:
+	var life: LifeSystem = _life_of(world)
+	for step: int in range(times):
+		for index: int in range(start, start + count):
+			_place(life, int(ids[index]), x, y)
+		var victim: int = int(ids[start + step])
+		var args: Dictionary = {"id": victim}
+		if command_type == LifeSystem.COMMAND_HARM:
+			args["amount"] = 0.3
+		world.commands.push(command_type, args, world.clock.tick)
+		world.step()
+
+## Il comando di area mandato alla vita è stato applicato? Cerca fra gli eventi
+## `command_applied` quello con il tipo chiesto.
+func _command_applied(world: World, type: String) -> int:
+	var total: int = 0
+	for event: Dictionary in _events_of_type(world, "command_applied"):
+		if str(event["data"].get("type", "")) == type:
+			total += 1
+	return total
+
+## Il primo evento di un tipo, {} se non c'è.
+func _first_event(world: World, type: String) -> Dictionary:
+	var found: Array[Dictionary] = _events_of_type(world, type)
+	return found[0] if not found.is_empty() else {}
 
 func test_nearby_people_remember_far_ones_do_not() -> void:
 	var world: World = _world_with_belief(WORLD_SEED)
@@ -698,6 +740,208 @@ func test_a_save_without_the_new_keys_loads() -> void:
 	# Il mondo continua senza errori: la nuova giornata non deve rompere niente.
 	resumed.run(WorldClock.TICKS_PER_DAY)
 	assert_true(_life_of(resumed).alive_count() > 0, "dopo la ricarica il mondo va avanti")
+
+## Due doni vicini, visti da otto persone: nasce un luogo sacro nel punto del
+## miracolo che ha dato il peso più alto. Il peso resta sopra soglia e il luogo
+## copre le caselle attorno al centro.
+func test_two_gifts_build_a_sacred_place() -> void:
+	assert_true(_write_json(PLACE_PARAMS_PATH, _silent_params()), "scrivo i parametri dei luoghi")
+	var world: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var spot: Vector2i = Vector2i(30, 30)
+	_stage_cluster(world, ids, 0, PLACE_GROUP, spot.x, spot.y, LifeSystem.COMMAND_HEAL, 2)
+	_run_to_new_day(world)
+	DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+	var places: Array[Dictionary] = belief.places()
+	assert_eq(places.size(), 1, "due doni sopra soglia fanno nascere un luogo")
+	if places.is_empty():
+		return
+	var place: Dictionary = places[0]
+	assert_eq(int(place["id"]), 1, "gli id dei luoghi partono da 1")
+	assert_eq(str(place["kind"]), BeliefSystem.KIND_SACRED, "dai doni nasce un luogo sacro")
+	assert_eq(Vector2i(int(place["x"]), int(place["y"])), spot,
+			"il centro è il posto del miracolo che ha dato il peso più alto")
+	assert_true(float(place["weight"]) >= float(belief.params["place_threshold"]),
+			"il peso del luogo è sopra la soglia")
+	assert_eq(int(place["born_tick"]), WorldClock.TICKS_PER_DAY,
+			"il luogo nasce alla prima nuova giornata")
+	var born: Array[Dictionary] = _events_of_type(world, BeliefSystem.EVENT_PLACE_BORN)
+	assert_eq(born.size(), 1, "il registro ha un place_born")
+	if not born.is_empty():
+		assert_eq(int(born[0]["subject"]), int(place["id"]), "place_born punta al luogo")
+		assert_eq(born[0]["data"], {"kind": BeliefSystem.KIND_SACRED, "x": spot.x, "y": spot.y},
+				"con tipo e centro")
+	assert_eq(int(belief.place_at(spot.x, spot.y).get("id", -1)), int(place["id"]),
+			"place_at trova il luogo sulla sua casella")
+	assert_eq(belief.place_at(spot.x + int(belief.params["place_radius"]) + 1, spot.y), {},
+			"fuori dal raggio non c'è nessun luogo")
+	assert_true(life.avoid_areas().is_empty(), "un luogo sacro non fa evitare niente")
+
+## Un solo miracolo, anche visto da venti persone, non basta: servono almeno
+## `place_min_miracles` miracoli diversi.
+func test_one_miracle_is_not_enough() -> void:
+	assert_true(_write_json(PLACE_PARAMS_PATH, _silent_params()), "scrivo i parametri dei luoghi")
+	var world: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	_stage_cluster(world, ids, 0, 20, 40, 40, LifeSystem.COMMAND_HEAL, 1)
+	var memories: float = 0.0
+	var first: Dictionary = _first_event(world, LifeSystem.EVENT_DIVINE_HEAL)
+	if not first.is_empty():
+		memories = float(belief.witness_count(int(first["id"])))
+	assert_true(memories >= float(belief.params["place_threshold"]),
+			"il solo miracolo peserebbe abbastanza")
+	_run_to_new_day(world)
+	DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+	assert_true(belief.places().is_empty(), "con un miracolo solo non nasce nessun luogo")
+
+## Due punizioni vicine fanno nascere un luogo maledetto, che manda alla vita il
+## comando per farlo evitare; quando svanisce manda il comando che lo toglie.
+func test_a_cursed_place_sends_the_avoid_command() -> void:
+	assert_true(_write_json(PLACE_PARAMS_PATH, _silent_params()), "scrivo i parametri dei luoghi")
+	var world: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var spot: Vector2i = Vector2i(50, 50)
+	_stage_cluster(world, ids, 0, PLACE_GROUP, spot.x, spot.y, LifeSystem.COMMAND_HARM, 2)
+	_run_to_new_day(world)
+	var places: Array[Dictionary] = belief.places()
+	assert_eq(places.size(), 1, "due punizioni fanno nascere un luogo")
+	if places.is_empty():
+		DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+		return
+	var place: Dictionary = places[0]
+	assert_eq(str(place["kind"]), BeliefSystem.KIND_CURSED, "dalle punizioni nasce un maledetto")
+	world.step()
+	assert_eq(_command_applied(world, LifeSystem.COMMAND_AVOID_AREA), 1,
+			"alla nascita la vita riceve un life_avoid_area")
+	var areas: Array[Dictionary] = life.avoid_areas()
+	assert_eq(areas.size(), 1, "la vita conosce un'area da evitare")
+	if not areas.is_empty():
+		assert_eq(int(areas[0]["area"]), int(place["id"]), "l'area porta l'id del luogo")
+		assert_eq(Vector2i(int(areas[0]["x"]), int(areas[0]["y"])), spot, "col centro del luogo")
+		assert_eq(int(areas[0]["radius"]), int(belief.params["place_radius"]), "e il suo raggio")
+		assert_true(bool(areas[0]["active"]), "ed è attiva")
+	# Muoiono tutti quelli che ricordano: alla nuova giornata il luogo svanisce e
+	# la vita riceve il comando che spegne l'area.
+	for index: int in range(PLACE_GROUP):
+		life.population.set_dead(int(ids[index]), world.clock.tick, LifePopulation.CAUSE_OLD_AGE)
+	_run_to_new_day(world)
+	DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+	assert_true(belief.places().is_empty(), "senza ricordi il luogo svanisce")
+	var faded: Array[Dictionary] = _events_of_type(world, BeliefSystem.EVENT_PLACE_FADED)
+	assert_eq(faded.size(), 1, "un solo place_faded")
+	if not faded.is_empty():
+		assert_eq(int(faded[0]["subject"]), int(place["id"]), "place_faded punta al luogo")
+		assert_eq(str(faded[0]["data"]["kind"]), BeliefSystem.KIND_CURSED, "col tipo")
+		assert_eq(int(faded[0]["data"]["days"]), 1, "e i giorni di vita")
+	world.step()
+	assert_eq(_command_applied(world, LifeSystem.COMMAND_AVOID_AREA), 2,
+			"alla fine la vita riceve il comando che toglie l'area")
+	areas = life.avoid_areas()
+	assert_eq(areas.size(), 1, "l'area resta nell'elenco, spenta")
+	if not areas.is_empty():
+		assert_false(bool(areas[0]["active"]), "con active falso")
+	assert_eq(belief.place_at(spot.x, spot.y), {}, "il luogo svanito non copre più niente")
+
+## Un luogo sacro svanisce quando i suoi ricordi si spengono, e gli eventi di
+## nascita e fine restano uno per uno anche passando altre giornate.
+func test_a_place_fades_once_when_memories_die() -> void:
+	assert_true(_write_json(PLACE_PARAMS_PATH, _silent_params()), "scrivo i parametri dei luoghi")
+	var world: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	_stage_cluster(world, ids, 0, PLACE_GROUP, 22, 22, LifeSystem.COMMAND_HEAL, 2)
+	_run_to_new_day(world)
+	assert_eq(belief.places().size(), 1, "il luogo sacro è nato")
+	for index: int in range(PLACE_GROUP):
+		life.population.set_dead(int(ids[index]), world.clock.tick, LifePopulation.CAUSE_OLD_AGE)
+	_run_to_new_day(world)
+	assert_true(belief.places().is_empty(), "senza ricordi vivi il luogo svanisce")
+	_run_to_new_day(world)
+	DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+	assert_eq(_events_of_type(world, BeliefSystem.EVENT_PLACE_BORN).size(), 1,
+			"il place_born resta uno")
+	assert_eq(_events_of_type(world, BeliefSystem.EVENT_PLACE_FADED).size(), 1,
+			"e il place_faded pure")
+
+## Due gruppi di doni vicini non fanno due luoghi: il secondo centro sarebbe
+## dentro il raggio del primo. Lontani, invece, i luoghi sono due.
+func test_places_keep_their_distance() -> void:
+	assert_true(_write_json(PLACE_PARAMS_PATH, _silent_params()), "scrivo i parametri dei luoghi")
+	var near: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var near_life: LifeSystem = _life_of(near)
+	var near_belief: BeliefSystem = _belief_of(near)
+	var near_ids: PackedInt32Array = near_life.alive_ids()
+	_hide_everyone(near_life)
+	_stage_cluster(near, near_ids, 0, PLACE_GROUP, 30, 30, LifeSystem.COMMAND_HEAL, 2)
+	_stage_cluster(near, near_ids, PLACE_GROUP, PLACE_GROUP, 34, 30,
+			LifeSystem.COMMAND_HEAL, 2)
+	_run_to_new_day(near)
+	assert_eq(near_belief.places().size(), 1,
+			"due gruppi a meno di place_radius fanno un luogo solo")
+	var far: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var far_life: LifeSystem = _life_of(far)
+	var far_belief: BeliefSystem = _belief_of(far)
+	var far_ids: PackedInt32Array = far_life.alive_ids()
+	_hide_everyone(far_life)
+	_stage_cluster(far, far_ids, 0, PLACE_GROUP, 30, 30, LifeSystem.COMMAND_HEAL, 2)
+	_stage_cluster(far, far_ids, PLACE_GROUP, PLACE_GROUP, 46, 30,
+			LifeSystem.COMMAND_HEAL, 2)
+	_run_to_new_day(far)
+	DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+	var places: Array[Dictionary] = far_belief.places()
+	assert_eq(places.size(), 2, "due gruppi lontani fanno due luoghi")
+	if places.size() == 2:
+		assert_eq(Vector2i(int(places[0]["x"]), int(places[0]["y"])), Vector2i(30, 30),
+				"il primo luogo sta sul primo gruppo")
+		assert_eq(Vector2i(int(places[1]["x"]), int(places[1]["y"])), Vector2i(46, 30),
+				"il secondo sul secondo")
+
+## Luoghi nel salvataggio: salvato e ripreso torna identico, e due mondi con lo
+## stesso seme e gli stessi comandi fanno gli stessi luoghi.
+func test_places_survive_save_and_determinism() -> void:
+	assert_true(_write_json(PLACE_PARAMS_PATH, _silent_params()), "scrivo i parametri dei luoghi")
+	var saved_world: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	var twin: World = _world_with_belief(WORLD_SEED, PLACE_PARAMS_PATH)
+	for world: World in [saved_world, twin]:
+		var life: LifeSystem = _life_of(world)
+		var ids: PackedInt32Array = life.alive_ids()
+		_hide_everyone(life)
+		_stage_cluster(world, ids, 0, PLACE_GROUP, 36, 36, LifeSystem.COMMAND_HEAL, 2)
+		_run_to_new_day(world)
+	var saved_belief: BeliefSystem = _belief_of(saved_world)
+	var twin_belief: BeliefSystem = _belief_of(twin)
+	assert_eq(saved_belief.places(), twin_belief.places(),
+			"stesso seme e stessi comandi: stessi luoghi")
+	assert_true(saved_belief.places().size() >= 1, "il luogo di prova è nato")
+	var saved: Dictionary = saved_world.to_dict()
+	var fresh: Array[SimSystem] = [TerrainSystem.new(), NatureSystem.new(), LifeSystem.new(),
+			BeliefSystem.new(PLACE_PARAMS_PATH)]
+	var resumed: World = World.from_dict(saved, fresh)
+	var resumed_belief: BeliefSystem = resumed.get_system(BeliefSystem.SYSTEM_NAME) as BeliefSystem
+	assert_eq(resumed.state_hash(), saved_world.state_hash(),
+			"il salvataggio torna identico, luoghi compresi")
+	assert_eq(resumed_belief.to_dict(), saved_belief.to_dict(),
+			"ricordi, miracoli e luoghi sono nello stato salvato")
+	saved_world.run(3 * WorldClock.TICKS_PER_DAY)
+	resumed.run(3 * WorldClock.TICKS_PER_DAY)
+	twin.run(3 * WorldClock.TICKS_PER_DAY)
+	DirAccess.remove_absolute(PLACE_PARAMS_PATH)
+	assert_eq(resumed.state_hash(), twin.state_hash(),
+			"salvato e ripreso continua come un mondo mai salvato")
+	assert_eq(saved_world.state_hash(), twin.state_hash(),
+			"e il mondo mai ricaricato fa lo stesso")
+	assert_eq(resumed_belief.places(), twin_belief.places(), "con gli stessi luoghi vivi")
 
 ## Scrive un dizionario in un file JSON; falso se non ci riesce.
 func _write_json(path: String, data: Dictionary) -> bool:

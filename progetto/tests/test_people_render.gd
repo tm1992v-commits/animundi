@@ -555,6 +555,95 @@ func _heap_top(village: VillageRenderer, chunk: int) -> float:
 			top = minf(top, vertices[index].y)
 	return top
 
+# --- luoghi sacri e maledetti ------------------------------------------------
+
+## Sposta tutti fuori scena (nessun testimone per caso), poi mette un gruppo su
+## una casella e fa lì i miracoli chiesti, uno per passo.
+func _stage_place(runner: SimulationRunner, ids: PackedInt32Array, start: int, count: int,
+		cell: Vector2i, command_type: String, times: int) -> void:
+	var life: LifeSystem = runner.life
+	for step: int in range(times):
+		for index: int in range(start, start + count):
+			life.population.pos_x[int(ids[index])] = cell.x
+			life.population.pos_y[int(ids[index])] = cell.y
+			life.population.target_x[int(ids[index])] = -1
+			life.population.target_y[int(ids[index])] = -1
+		var victim: int = int(ids[start + step])
+		var args: Dictionary = {"id": victim}
+		if command_type == LifeSystem.COMMAND_HARM:
+			args["amount"] = 0.3
+		runner.world.commands.push(command_type, args, runner.world.clock.tick)
+		runner.world.step()
+
+## Un punto calpestabile lontano dalla piazza (per il secondo luogo).
+func _far_walkable(life: LifeSystem, plaza: Vector2i, minimum: int) -> Vector2i:
+	var map: TerrainMap = life._map
+	if map == null:
+		return Vector2i(-1, -1)
+	for y: int in range(map.size):
+		for x: int in range(map.size):
+			if absi(x - plaza.x) + absi(y - plaza.y) < minimum:
+				continue
+			if life._walkable(x, y):
+				return Vector2i(x, y)
+	return Vector2i(-1, -1)
+
+## Impronta del disegno del villaggio: serve a dire se la mesh è cambiata.
+func _village_arrays(village: VillageRenderer) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for chunk: int in village.built_chunks():
+		var arrays: Array = village.built_arrays(chunk)
+		parts.append("%d:%s:%s" % [chunk, str(arrays[0]), str(arrays[1])])
+	return "|".join(parts)
+
+## Un luogo sacro e uno maledetto cambiano la mesh del villaggio; senza il
+## blocco delle credenze il disegno resta quello di prima.
+func test_village_renderer_draws_places() -> void:
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var life: LifeSystem = runner.life
+	var plaza: Vector2i = life.village.plaza
+	var plain: VillageRenderer = VillageRenderer.new()
+	plain.clock = runner.world.clock
+	plain.setup(life, runner.terrain)
+	var plain_arrays: String = _village_arrays(plain)
+	var empty: VillageRenderer = VillageRenderer.new()
+	empty.clock = runner.world.clock
+	empty.setup(life, runner.terrain, runner.belief)
+	assert_eq(_village_arrays(empty), plain_arrays,
+			"senza luoghi il disegno con le credenze è identico a quello di prima")
+	var ids: PackedInt32Array = life.alive_ids()
+	for id: int in ids:
+		life.population.pos_x[id] = 5000
+		life.population.pos_y[id] = 5000
+		life.population.target_x[id] = -1
+		life.population.target_y[id] = -1
+	var cursed_cell: Vector2i = _far_walkable(life, plaza, 10)
+	assert_true(cursed_cell.x >= 0, "c'è un punto lontano per il luogo maledetto")
+	if cursed_cell.x < 0:
+		plain.free()
+		empty.free()
+		runner.free()
+		return
+	_stage_place(runner, ids, 0, 8, plaza, LifeSystem.COMMAND_HEAL, 2)
+	_stage_place(runner, ids, 8, 8, cursed_cell, LifeSystem.COMMAND_HARM, 2)
+	var missing: int = (WorldClock.TICKS_PER_DAY
+			- runner.world.clock.tick % WorldClock.TICKS_PER_DAY) % WorldClock.TICKS_PER_DAY
+	runner.world.run(missing + 1)
+	assert_eq(runner.belief.places().size(), 2, "sono nati il luogo sacro e quello maledetto")
+	empty.refresh(true)
+	assert_ne(_village_arrays(empty), plain_arrays, "con i luoghi la mesh del villaggio cambia")
+	assert_true(_has_color(empty, VillageRenderer.SACRED_FLAME),
+			"il luogo sacro ha la fiamma dorata")
+	assert_true(_has_color(empty, VillageRenderer.SACRED_STONE_LIGHT),
+			"e le pietre chiare")
+	assert_true(_has_color(empty, VillageRenderer.CURSED_GROUND),
+			"il luogo maledetto ha la macchia sul terreno")
+	assert_true(_has_color(empty, VillageRenderer.CURSED_STONE_DARK),
+			"e le pietre scure")
+	empty.free()
+	plain.free()
+	runner.free()
+
 # --- persone -----------------------------------------------------------------
 
 func _people_of(runner: SimulationRunner) -> PeopleRenderer:

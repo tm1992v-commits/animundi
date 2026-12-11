@@ -12,6 +12,10 @@
 	"story_factor": 0.6,
 	"memory_decay_per_day": 0.004,
 	"forget_below": 0.1,
+	"place_radius": 4,
+	"place_threshold": 12.0,
+	"place_min_miracles": 2,
+	"place_fade_ratio": 0.4,
 	"event_kinds": {
 		"divine_heal": "gift",
 		"divine_harm": "punishment",

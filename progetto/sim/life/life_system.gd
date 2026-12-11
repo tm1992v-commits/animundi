@@ -32,6 +32,12 @@ const SYSTEM_NAME: String = "life"
 const COMMAND_HEAL: String = "life_heal"
 const COMMAND_HARM: String = "life_harm"
 const COMMAND_KILL: String = "life_kill"
+## Comando con cui un altro blocco (le credenze) fa evitare un'area: `area` è
+## l'id del luogo, `x`/`y` il centro, `radius` il raggio e `active` dice se
+## l'area va evitata o no.
+const COMMAND_AVOID_AREA: String = "life_avoid_area"
+## Valore di ripiego per un argomento numerico mancante o non valido.
+const INVALID_ARG: int = -2147483648
 
 const EVENT_BIRTH: String = "birth"
 const EVENT_COUPLE: String = "couple"
@@ -268,6 +274,14 @@ var _house_max_distance: int = 0
 var _house_build_days: int = 0
 var _narrow_strip_sides: int = 2
 
+## Aree da evitare (i luoghi maledetti), una voce per area in ordine di id: il
+## centro, il raggio e se è ancora attiva. Sono stato del blocco e si salvano.
+var _avoid_id: PackedInt32Array = PackedInt32Array()
+var _avoid_x: PackedInt32Array = PackedInt32Array()
+var _avoid_y: PackedInt32Array = PackedInt32Array()
+var _avoid_radius: PackedInt32Array = PackedInt32Array()
+var _avoid_active: PackedByteArray = PackedByteArray()
+
 func _init(params_path: String = DEFAULT_PARAMS_PATH, names_path: String = DEFAULT_NAMES_PATH) -> void:
 	system_name = SYSTEM_NAME
 	names = LifeNames.new(names_path)
@@ -336,8 +350,15 @@ func tick(world: World) -> void:
 ## sbagliato, una persona già morta o una quantità non positiva vengono
 ## rifiutati. Ogni comando accettato registra il suo evento `divine_*` con
 ## `data.command_id`, base del Libro degli interventi.
+##
+## Accetta anche `life_avoid_area` (area, x, y, radius, active): aggiorna
+## l'elenco delle aree da evitare, che la scelta dei posti legge. Argomenti
+## mancanti, fuori mappa o del tipo sbagliato vengono rifiutati.
 func apply_command(world: World, cmd: Dictionary) -> bool:
 	var type: String = str(cmd.get("type", ""))
+	if type == COMMAND_AVOID_AREA:
+		_ensure_bindings(world)
+		return _apply_avoid_area(cmd)
 	if type != COMMAND_HEAL and type != COMMAND_HARM and type != COMMAND_KILL:
 		return false
 	_ensure_bindings(world)
@@ -381,6 +402,71 @@ func apply_command(world: World, cmd: Dictionary) -> bool:
 	_kill(world, id, LifePopulation.CAUSE_DIVINE, tick_now)
 	return true
 
+## Applica `life_avoid_area`: aggiorna l'elenco delle aree da evitare (o ne
+## aggiunge una nuova, tenendo l'ordine di id). Falso se un argomento manca, non
+## è un numero intero, è fuori mappa o se `active` non è un booleano.
+func _apply_avoid_area(cmd: Dictionary) -> bool:
+	var args: Dictionary = cmd.get("args", {})
+	if not (args.get("active") is bool):
+		return false
+	var area: int = _int_arg(args, "area")
+	var x: int = _int_arg(args, "x")
+	var y: int = _int_arg(args, "y")
+	var radius: int = _int_arg(args, "radius")
+	if area == INVALID_ARG or x == INVALID_ARG or y == INVALID_ARG or radius == INVALID_ARG:
+		return false
+	if area < 0 or radius < 0 or not _in_map(x, y):
+		return false
+	var active: bool = bool(args["active"])
+	var index: int = _avoid_index(area)
+	if index >= 0:
+		_avoid_x[index] = x
+		_avoid_y[index] = y
+		_avoid_radius[index] = radius
+		_avoid_active[index] = 1 if active else 0
+		return true
+	var at: int = _avoid_insert_at(area)
+	_avoid_id.insert(at, area)
+	_avoid_x.insert(at, x)
+	_avoid_y.insert(at, y)
+	_avoid_radius.insert(at, radius)
+	_avoid_active.insert(at, 1 if active else 0)
+	return true
+
+## Un argomento intero letto dal dizionario; `INVALID_ARG` se manca o non è un
+## numero intero (i salvataggi JSON possono portare `3.0` al posto di `3`).
+static func _int_arg(args: Dictionary, key: String) -> int:
+	var value: Variant = args.get(key)
+	if value is int:
+		return int(value)
+	if value is float and is_equal_approx(value, roundf(value)):
+		return int(value)
+	return INVALID_ARG
+
+## Posizione dell'area con quell'id, -1 se non c'è.
+func _avoid_index(area: int) -> int:
+	for index: int in range(_avoid_id.size()):
+		if int(_avoid_id[index]) == area:
+			return index
+	return -1
+
+## Posizione in cui inserire un id nuovo mantenendo l'ordine crescente.
+func _avoid_insert_at(area: int) -> int:
+	var at: int = 0
+	while at < _avoid_id.size() and int(_avoid_id[at]) < area:
+		at += 1
+	return at
+
+## Vero se la casella sta dentro un'area da evitare attiva.
+func _inside_active_area(x: int, y: int) -> bool:
+	for index: int in range(_avoid_id.size()):
+		if _avoid_active[index] == 0:
+			continue
+		if absi(x - int(_avoid_x[index])) + absi(y - int(_avoid_y[index])) \
+				<= int(_avoid_radius[index]):
+			return true
+	return false
+
 # ---------------------------------------------------------------- API pubblica
 
 ## Id delle persone vive, in ordine crescente. Solo lettura.
@@ -390,6 +476,21 @@ func alive_ids() -> PackedInt32Array:
 ## Quante persone sono vive.
 func alive_count() -> int:
 	return population.alive_count()
+
+## Le aree da evitare, in ordine di id: `area`, `x`, `y`, `radius` e `active`.
+## Restano nell'elenco anche quando sono disattivate (`active` falso), così l'id
+## del luogo non si perde.
+func avoid_areas() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for index: int in range(_avoid_id.size()):
+		result.append({
+			"area": int(_avoid_id[index]),
+			"x": int(_avoid_x[index]),
+			"y": int(_avoid_y[index]),
+			"radius": int(_avoid_radius[index]),
+			"active": _avoid_active[index] != 0,
+		})
+	return result
 
 ## Scheda completa di una persona (anche morta: la biografia resta). La chiave
 ## è l'id; un id che non esiste dà un dizionario vuoto.
@@ -545,6 +646,13 @@ func to_dict() -> Dictionary:
 		"deaths_by_cause": _deaths_by_cause.duplicate(),
 		"population": population.to_dict(),
 		"village": village.to_dict(),
+		"avoid_areas": {
+			"id": _avoid_id.duplicate(),
+			"x": _avoid_x.duplicate(),
+			"y": _avoid_y.duplicate(),
+			"radius": _avoid_radius.duplicate(),
+			"active": _avoid_active.duplicate(),
+		},
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -557,6 +665,24 @@ func from_dict(d: Dictionary) -> void:
 		_deaths_by_cause.resize(LifePopulation.CAUSE_COUNT)
 	population.from_dict(d.get("population", {}))
 	village.from_dict(d.get("village", {}))
+	var avoid: Dictionary = {}
+	var avoid_value: Variant = d.get("avoid_areas", {})
+	if avoid_value is Dictionary:
+		avoid = avoid_value
+	_avoid_id = LifePopulation._int_table(avoid.get("id", null))
+	var total: int = _avoid_id.size()
+	_avoid_x = LifePopulation._fit_int_table(avoid.get("x", null), total, 0)
+	_avoid_y = LifePopulation._fit_int_table(avoid.get("y", null), total, 0)
+	_avoid_radius = LifePopulation._fit_int_table(avoid.get("radius", null), total, 0)
+	_avoid_active = LifePopulation._byte_table(avoid.get("active", null))
+	if _avoid_active.size() != total:
+		var active: PackedByteArray = PackedByteArray()
+		active.resize(total)
+		active.fill(0)
+		var shared: int = mini(total, _avoid_active.size())
+		for index: int in range(shared):
+			active[index] = _avoid_active[index]
+		_avoid_active = active
 
 # ------------------------------------------------------------ passo delle persone
 
@@ -815,26 +941,40 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 		_decide(id, tick_now, hour, night, stream, attempts_left - 1)
 
 ## Dove gironzola chi non ha niente da fare: i bimbi piccoli vicino alla madre,
-## gli altri attorno a casa.
+## gli altri attorno a casa. Un punto dentro un'area da evitare attiva non viene
+## mai scelto: si prova la casa (se è fuori) e, in mancanza, si resta dove si è.
 func _idle_target(id: int, pos_x_value: int, pos_y_value: int, age: int,
 		stream: RandomNumberGenerator) -> Vector2i:
 	var pop: LifePopulation = population
-	if age < _child_age:
-		var mum: int = int(pop.mother[id])
-		if pop.is_alive(mum):
-			return Vector2i(int(pop.pos_x[mum]), int(pop.pos_y[mum]))
 	var home: Vector2i = Vector2i(pos_x_value, pos_y_value)
 	var home_index: int = int(pop.house[id])
 	if home_index >= 0:
 		var house_position: Vector2i = village.house_position(home_index)
 		if house_position.x >= 0:
 			home = house_position
-	var radius: int = _idle_radius
-	var spot: Vector2i = Vector2i(home.x + stream.randi_range(-radius, radius),
-			home.y + stream.randi_range(-radius, radius))
+	var spot: Vector2i = home
+	if age < _child_age:
+		var mum: int = int(pop.mother[id])
+		if pop.is_alive(mum):
+			spot = Vector2i(int(pop.pos_x[mum]), int(pop.pos_y[mum]))
+		else:
+			spot = _random_idle_spot(home, stream)
+	else:
+		spot = _random_idle_spot(home, stream)
 	if not _walkable(spot.x, spot.y):
 		spot = home if _walkable(home.x, home.y) else Vector2i(pos_x_value, pos_y_value)
+	if _inside_active_area(spot.x, spot.y):
+		if _walkable(home.x, home.y) and not _inside_active_area(home.x, home.y):
+			spot = home
+		else:
+			spot = Vector2i(pos_x_value, pos_y_value)
 	return spot
+
+## Un punto a caso attorno alla casa, entro `idle_radius` caselle.
+func _random_idle_spot(home: Vector2i, stream: RandomNumberGenerator) -> Vector2i:
+	var radius: int = _idle_radius
+	return Vector2i(home.x + stream.randi_range(-radius, radius),
+			home.y + stream.randi_range(-radius, radius))
 
 ## Pianta di cibo ricordata dalla persona per la giornata: una ricerca sola al
 ## giorno invece di una a ogni decisione. Una pianta svuotata si cerca di nuovo.
@@ -871,6 +1011,10 @@ func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 ## (un'altra isola di terra), si ripete con un raggio più corto finché non se ne
 ## trova una sulla propria isola. `limit` è il raggio massimo considerato (un
 ## valore negativo vuol dire «quello dei dati»).
+##
+## Una pianta dentro un'area da evitare si prende solo se non ce n'è un'altra
+## raggiungibile dentro la ricerca normale: prima si cerca la più vicina fuori
+## dalle aree, e solo in mancanza si ripiega su quella dentro.
 func _search_food_from(x: int, y: int, limit: int) -> int:
 	if _nature == null:
 		return -1
@@ -887,7 +1031,10 @@ func _search_food_from(x: int, y: int, limit: int) -> int:
 			if _component_at(position.x, position.y) == my_component \
 					and _ground_at(position.x, position.y) >= 0 \
 					and _ground_at(position.x, position.y) <= _max_walk:
-				return plant
+				if not _inside_active_area(position.x, position.y):
+					return plant
+				var outside: int = _nearest_food_outside(x, y, max_radius, my_component)
+				return outside if outside >= 0 else plant
 			# altrove (oltre l'acqua o troppo lontano): si riprova escludendola
 			radius = absi(position.x - x) + absi(position.y - y) - 1
 			continue
@@ -896,6 +1043,35 @@ func _search_food_from(x: int, y: int, limit: int) -> int:
 		searched_far = true
 		radius = max_radius
 	return -1
+
+## La pianta con cibo più vicina fuori da ogni area da evitare, entro
+## `max_radius` caselle, sulla stessa isola e a portata di cammino. -1 se non ce
+## n'è nessuna. A parità di distanza vince l'indice più basso, come nella
+## ricerca della natura.
+func _nearest_food_outside(x: int, y: int, max_radius: int, component: int) -> int:
+	if _nature == null or max_radius < 0:
+		return -1
+	var best: int = -1
+	var best_distance: int = max_radius + 1
+	for plant: int in range(_nature.plant_count()):
+		if int(_nature.plant_food[plant]) <= 0:
+			continue
+		var position: Vector2i = _nature.plant_position(plant)
+		var distance: int = absi(position.x - x) + absi(position.y - y)
+		if distance > max_radius or distance > best_distance:
+			continue
+		if best >= 0 and distance == best_distance and plant > best:
+			continue
+		if _component_at(position.x, position.y) != component:
+			continue
+		var ground: int = _ground_at(position.x, position.y)
+		if ground < 0 or ground > _max_walk:
+			continue
+		if _inside_active_area(position.x, position.y):
+			continue
+		best = plant
+		best_distance = distance
+	return best
 
 ## Chiude l'obiettivo: nessuna azione, nessuna destinazione, nessun cammino.
 func _clear_goal(id: int) -> void:

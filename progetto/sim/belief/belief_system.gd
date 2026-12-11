@@ -35,10 +35,23 @@ extends SimSystem
 ## (i morti non raccontano). Quando nessun vivo ricorda più un miracolo, il
 ## registro riceve un `miracle_forgotten`, una volta sola.
 ##
-## Ricordi, fede, paura e miracoli stanno in tabelle parallele compatte
-## (Packed*Array): una voce per ricordo, per persona o per miracolo, mai un
-## oggetto per voce. Il blocco «vita» è letto solo dalle sue funzioni pubbliche
-## (`alive_ids`, `person_info`, `people_within`, `socializing_ids`).
+## Ogni nuova giornata, dopo l'oblio, i ricordi che restano disegnano i luoghi:
+## attorno al posto di un miracolo si sommano le forze dei ricordi dei vivi
+## (distanza di Manhattan entro `place_radius`). Se i doni pesano almeno
+## `place_threshold` con `place_min_miracles` miracoli diversi e battono le
+## punizioni, nasce un luogo sacro; lo stesso vale per le punizioni (luogo
+## maledetto). Il centro è il miracolo che ha dato il peso più alto (a parità
+## l'id evento minore). Un luogo svanisce quando il suo peso scende sotto
+## `place_threshold * place_fade_ratio`.
+##
+## Un luogo maledetto manda alla vita il comando `life_avoid_area` (alla nascita
+## e alla fine), così la gente lo evita un po'. I luoghi stanno in tabelle
+## compatte, una riga per luogo, con id crescenti da 1.
+##
+## Ricordi, fede, paura, miracoli e luoghi stanno in tabelle parallele compatte
+## (Packed*Array): una voce per ricordo, per persona, per miracolo o per luogo,
+## mai un oggetto per voce. Il blocco «vita» è letto solo dalle sue funzioni
+## pubbliche (`alive_ids`, `person_info`, `people_within`, `socializing_ids`).
 ## Deterministico: l'unica casualità è il flusso «belief» del mondo, sempre
 ## usato nello stesso ordine.
 
@@ -54,6 +67,12 @@ const EVENT_MIRACLE_WITNESSED: String = "miracle_witnessed"
 ## `subject` è l'id dell'evento divino, `data` porta quanti l'avevano visto e
 ## quanti giorni sono passati dal miracolo.
 const EVENT_MIRACLE_FORGOTTEN: String = "miracle_forgotten"
+## Evento che il registro riceve alla nascita di un luogo: `subject` è l'id del
+## luogo, `data` porta tipo («sacred» o «cursed»), x e y.
+const EVENT_PLACE_BORN: String = "place_born"
+## Evento che il registro riceve quando un luogo svanisce: come `place_born` più
+## i giorni di vita del luogo.
+const EVENT_PLACE_FADED: String = "place_faded"
 
 ## Fonti di un ricordo: preso di persona oppure sentito raccontare.
 const SOURCE_SEEN: String = "seen"
@@ -61,8 +80,14 @@ const SOURCE_HEARD: String = "heard"
 ## I due tipi di miracolo che i dati possono assegnare a un evento.
 const KIND_GIFT: String = "gift"
 const KIND_PUNISHMENT: String = "punishment"
+## I due tipi di luogo: dai doni nasce un luogo sacro, dalle punizioni uno
+## maledetto (che la vita impara a evitare).
+const KIND_SACRED: String = "sacred"
+const KIND_CURSED: String = "cursed"
 ## Tick di un miracolo non ancora dimenticato (nei dati salvati: «non c'è»).
 const NOT_FORGOTTEN: int = -1
+## Tick in cui un luogo è svanito (`-1` finché è vivo).
+const NOT_FADED: int = -1
 
 ## Valori predefiniti, identici a `data/belief.json`: servono se il file manca, è
 ## rotto o incompleto. Un test controlla che restino allineati al file.
@@ -80,6 +105,10 @@ const DEFAULT_PARAMS: Dictionary = {
 	"story_factor": 0.6,
 	"memory_decay_per_day": 0.004,
 	"forget_below": 0.1,
+	"place_radius": 4,
+	"place_threshold": 12.0,
+	"place_min_miracles": 2,
+	"place_fade_ratio": 0.4,
 	"event_kinds": {
 		"divine_heal": KIND_GIFT,
 		"divine_harm": KIND_PUNISHMENT,
@@ -112,6 +141,14 @@ var _miracle_x: PackedInt32Array = PackedInt32Array()
 var _miracle_y: PackedInt32Array = PackedInt32Array()
 var _miracle_witnesses: PackedInt32Array = PackedInt32Array()
 var _miracle_forgotten_tick: PackedInt32Array = PackedInt32Array()
+## Luoghi nati dai ricordi: una riga per luogo (anche svanito, così l'id non si
+## riusa e l'evento di fine si annota una volta sola).
+var _place_id: PackedInt32Array = PackedInt32Array()
+var _place_kind: PackedStringArray = PackedStringArray()
+var _place_x: PackedInt32Array = PackedInt32Array()
+var _place_y: PackedInt32Array = PackedInt32Array()
+var _place_born_tick: PackedInt32Array = PackedInt32Array()
+var _place_faded_tick: PackedInt32Array = PackedInt32Array()
 ## Ultimo id di evento del mondo già esaminato (0 = nessuno): è lo stato che
 ## permette di leggere a ogni tick i soli eventi nuovi.
 var _last_event_id: int = 0
@@ -130,6 +167,10 @@ var _min_strength_to_tell: float = 0.0
 var _story_factor: float = 0.0
 var _memory_decay: float = 0.0
 var _forget_below: float = 0.0
+var _place_radius: int = 0
+var _place_threshold: float = 0.0
+var _place_min_miracles: int = 0
+var _place_fade_ratio: float = 0.0
 ## Tipo di evento del mondo -> «gift» / «punishment».
 var _kinds: Dictionary = {}
 
@@ -227,6 +268,32 @@ func miracles() -> Array[Dictionary]:
 		result.append(_miracle_row(index))
 	return result
 
+## I luoghi vivi, in ordine di id. Ogni voce ha `id`, `kind` («sacred» o
+## «cursed»), `x`, `y`, `weight` (il peso dei ricordi vivi attorno al centro
+## oggi) e `born_tick`.
+func places() -> Array[Dictionary]:
+	var alive: Dictionary = _alive_set()
+	var order: Array[int] = []
+	for index: int in range(_place_id.size()):
+		if int(_place_faded_tick[index]) == NOT_FADED:
+			order.append(index)
+	order.sort_custom(_place_before)
+	var result: Array[Dictionary] = []
+	for index: int in order:
+		result.append(_place_row(index, alive))
+	return result
+
+## Il luogo vivo che copre la casella (distanza di Manhattan entro
+## `place_radius`), in ordine di id; {} se non ce n'è nessuno.
+func place_at(x: int, y: int) -> Dictionary:
+	var alive: Dictionary = _alive_set()
+	for index: int in range(_place_id.size()):
+		if int(_place_faded_tick[index]) != NOT_FADED:
+			continue
+		if absi(x - int(_place_x[index])) + absi(y - int(_place_y[index])) <= _place_radius:
+			return _place_row(index, alive)
+	return {}
+
 ## Fede di una persona verso il giocatore, 0..1. Un id mai incontrato vale 0.
 func faith_of(person_id: int) -> float:
 	if person_id < 0 or person_id >= _faith.size():
@@ -288,6 +355,14 @@ func to_dict() -> Dictionary:
 			"witnesses": _miracle_witnesses.duplicate(),
 			"forgotten_tick": _miracle_forgotten_tick.duplicate(),
 		},
+		"places": {
+			"id": _place_id.duplicate(),
+			"kind": _place_kind.duplicate(),
+			"x": _place_x.duplicate(),
+			"y": _place_y.duplicate(),
+			"born_tick": _place_born_tick.duplicate(),
+			"faded_tick": _place_faded_tick.duplicate(),
+		},
 	}
 
 ## Ripristina lo stato. Un salvataggio vecchio (senza fede, paura e miracoli)
@@ -317,6 +392,15 @@ func from_dict(d: Dictionary) -> void:
 	_miracle_witnesses = _fit_int(_int_table(miracles.get("witnesses", null)), total, 0)
 	_miracle_forgotten_tick = _fit_int(
 			_int_table(miracles.get("forgotten_tick", null)), total, NOT_FORGOTTEN)
+	var places: Dictionary = _section(d, "places")
+	_place_id = _int_table(places.get("id", null))
+	var place_total: int = _place_id.size()
+	_place_kind = _fit_text(_text_table(places.get("kind", null)), place_total, "")
+	_place_x = _fit_int(_int_table(places.get("x", null)), place_total, 0)
+	_place_y = _fit_int(_int_table(places.get("y", null)), place_total, 0)
+	_place_born_tick = _fit_int(_int_table(places.get("born_tick", null)), place_total, 0)
+	_place_faded_tick = _fit_int(
+			_int_table(places.get("faded_tick", null)), place_total, NOT_FADED)
 
 # ------------------------------------------------------------ eventi e ricordi
 
@@ -572,6 +656,7 @@ func _daily_pass(world: World) -> void:
 	_decay_memories(alive)
 	_decay_feelings()
 	_register_forgotten(world, alive)
+	_daily_places(world, alive)
 
 ## Insieme degli id vivi visti dal blocco «vita»: le persone morte non
 ## ricordano e non raccontano.
@@ -632,6 +717,197 @@ func _remembered_by_alive(event_id: int, alive: Dictionary) -> bool:
 		if alive.has(int(_memory_person[index])):
 			return true
 	return false
+
+# -------------------------------------------------------------------- luoghi
+
+## A ogni nuova giornata, dopo l'oblio: prima i luoghi il cui peso è sceso sotto
+## la soglia di fine svaniscono, poi i ricordi rimasti possono farne nascere di
+## nuovi.
+func _daily_places(world: World, alive: Dictionary) -> void:
+	_fade_places(world, alive)
+	_birth_places(world, alive)
+
+## Fa svanire i luoghi vivi il cui peso è sceso sotto
+## `place_threshold * place_fade_ratio`. L'evento `place_faded` si annota una
+## volta sola (la riga porta il tick di fine) e un luogo maledetto manda alla
+## vita il comando che toglie l'area da evitare.
+@warning_ignore("integer_division")
+func _fade_places(world: World, alive: Dictionary) -> void:
+	for index: int in range(_place_id.size()):
+		if int(_place_faded_tick[index]) != NOT_FADED:
+			continue
+		var place_kind: String = _place_kind[index]
+		var memory_kind: String = _memory_kind_of_place(place_kind)
+		var x: int = int(_place_x[index])
+		var y: int = int(_place_y[index])
+		var weight: float = float(_weight_around(memory_kind, x, y, alive)["weight"])
+		if weight >= _place_threshold * _place_fade_ratio:
+			continue
+		var tick_now: int = world.clock.tick
+		_place_faded_tick[index] = tick_now
+		var days: int = (tick_now - int(_place_born_tick[index])) / WorldClock.TICKS_PER_DAY
+		world.events.add(tick_now, EVENT_PLACE_FADED, int(_place_id[index]), {
+			"kind": place_kind,
+			"x": x,
+			"y": y,
+			"days": days,
+		})
+		if place_kind == KIND_CURSED:
+			_push_avoid(world, int(_place_id[index]), x, y, false)
+
+## Cerca i luoghi nuovi: per ogni miracolo non dimenticato pesa i doni e le
+## punizioni attorno al suo posto e, se il suo tipo vince con abbastanza forza e
+## abbastanza miracoli diversi, fa nascere un luogo nel centro che ha dato il
+## peso più alto. Un luogo vivo entro `place_radius` dal centro ferma la nascita.
+func _birth_places(world: World, alive: Dictionary) -> void:
+	for index: int in range(_miracle_event.size()):
+		if int(_miracle_forgotten_tick[index]) != NOT_FORGOTTEN:
+			continue
+		var miracle_kind: String = _miracle_kind[index]
+		var place_kind: String = _place_kind_of_miracle(miracle_kind)
+		if place_kind.is_empty():
+			continue
+		var x: int = int(_miracle_x[index])
+		var y: int = int(_miracle_y[index])
+		var mine: Dictionary = _weight_around(miracle_kind, x, y, alive)
+		if float(mine["weight"]) < _place_threshold:
+			continue
+		if int(mine["miracles"]) < _place_min_miracles:
+			continue
+		var other_kind: String = KIND_PUNISHMENT if miracle_kind == KIND_GIFT else KIND_GIFT
+		var theirs: Dictionary = _weight_around(other_kind, x, y, alive)
+		if float(mine["weight"]) <= float(theirs["weight"]):
+			continue
+		var by_event: Dictionary = mine["by_event"]
+		var center: Vector2i = _best_center(x, y, miracle_kind, by_event)
+		if center.x < 0:
+			continue
+		if _live_place_within(center.x, center.y):
+			continue
+		_add_place(world, place_kind, center.x, center.y, world.clock.tick)
+
+## Il centro del luogo: fra i miracoli non dimenticati dello stesso tipo entro
+## `place_radius`, quello con il peso più alto (a parità l'id evento minore).
+## (-1, -1) se non ce n'è nessuno.
+func _best_center(x: int, y: int, kind: String, by_event: Dictionary) -> Vector2i:
+	var best_event: int = -1
+	var best_weight: float = 0.0
+	var best_x: int = -1
+	var best_y: int = -1
+	for index: int in range(_miracle_event.size()):
+		if _miracle_kind[index] != kind:
+			continue
+		if int(_miracle_forgotten_tick[index]) != NOT_FORGOTTEN:
+			continue
+		if absi(int(_miracle_x[index]) - x) + absi(int(_miracle_y[index]) - y) > _place_radius:
+			continue
+		var event_id: int = int(_miracle_event[index])
+		var weight: float = float(by_event.get(event_id, 0.0))
+		if best_event < 0 or weight > best_weight \
+				or (weight == best_weight and event_id < best_event):
+			best_event = event_id
+			best_weight = weight
+			best_x = int(_miracle_x[index])
+			best_y = int(_miracle_y[index])
+	return Vector2i(best_x, best_y)
+
+## Somma le forze dei ricordi dei vivi di un tipo attorno a una casella
+## (Manhattan entro `place_radius`): restituisce `weight`, quanti miracoli
+## diversi (`miracles`) e il peso per evento (`by_event`).
+func _weight_around(kind: String, center_x: int, center_y: int,
+		alive: Dictionary) -> Dictionary:
+	var weight: float = 0.0
+	var by_event: Dictionary = {}
+	for index: int in range(_memory_person.size()):
+		if _memory_kind[index] != kind:
+			continue
+		if not alive.has(int(_memory_person[index])):
+			continue
+		if absi(int(_memory_x[index]) - center_x) + absi(int(_memory_y[index]) - center_y) \
+				> _place_radius:
+			continue
+		var event_id: int = int(_memory_event[index])
+		var strength: float = float(_memory_strength[index])
+		weight += strength
+		by_event[event_id] = float(by_event.get(event_id, 0.0)) + strength
+	return {"weight": weight, "miracles": by_event.size(), "by_event": by_event}
+
+## Vero se c'è già un luogo vivo entro `place_radius` dal punto.
+func _live_place_within(x: int, y: int) -> bool:
+	for index: int in range(_place_id.size()):
+		if int(_place_faded_tick[index]) != NOT_FADED:
+			continue
+		if absi(x - int(_place_x[index])) + absi(y - int(_place_y[index])) <= _place_radius:
+			return true
+	return false
+
+## Aggiunge il luogo alle tabelle, annota `place_born` e, se è maledetto, manda
+## alla vita il comando che fa evitare l'area.
+func _add_place(world: World, kind: String, x: int, y: int, tick_now: int) -> void:
+	var id: int = _next_place_id()
+	_place_id.append(id)
+	_place_kind.append(kind)
+	_place_x.append(x)
+	_place_y.append(y)
+	_place_born_tick.append(tick_now)
+	_place_faded_tick.append(NOT_FADED)
+	world.events.add(tick_now, EVENT_PLACE_BORN, id, {"kind": kind, "x": x, "y": y})
+	if kind == KIND_CURSED:
+		_push_avoid(world, id, x, y, true)
+
+## Manda alla vita l'area da evitare (o la sua disattivazione): il comando si
+## applica al passo successivo, come tutti i comandi.
+func _push_avoid(world: World, area: int, x: int, y: int, active: bool) -> void:
+	world.commands.push(LifeSystem.COMMAND_AVOID_AREA, {
+		"area": area,
+		"x": x,
+		"y": y,
+		"radius": _place_radius,
+		"active": active,
+	}, world.clock.tick)
+
+## Id del prossimo luogo: uno più del massimo già usato, così non si riusa mai.
+func _next_place_id() -> int:
+	var highest: int = 0
+	for index: int in range(_place_id.size()):
+		highest = maxi(highest, int(_place_id[index]))
+	return highest + 1
+
+## Riga di un luogo pronta da leggere (quella di `places`).
+func _place_row(index: int, alive: Dictionary) -> Dictionary:
+	var kind: String = _place_kind[index]
+	var x: int = int(_place_x[index])
+	var y: int = int(_place_y[index])
+	var weight: float = float(_weight_around(_memory_kind_of_place(kind), x, y, alive)["weight"])
+	return {
+		"id": int(_place_id[index]),
+		"kind": kind,
+		"x": x,
+		"y": y,
+		"weight": weight,
+		"born_tick": int(_place_born_tick[index]),
+	}
+
+## Ordine di `places`: prima l'id minore.
+func _place_before(a: int, b: int) -> bool:
+	return int(_place_id[a]) < int(_place_id[b])
+
+## Tipo di luogo che nasce da un tipo di miracolo; vuoto se il tipo non ne fa
+## nascere nessuno.
+static func _place_kind_of_miracle(miracle_kind: String) -> String:
+	if miracle_kind == KIND_GIFT:
+		return KIND_SACRED
+	if miracle_kind == KIND_PUNISHMENT:
+		return KIND_CURSED
+	return ""
+
+## Tipo di ricordo che tiene in vita un tipo di luogo.
+static func _memory_kind_of_place(place_kind: String) -> String:
+	if place_kind == KIND_SACRED:
+		return KIND_GIFT
+	if place_kind == KIND_CURSED:
+		return KIND_PUNISHMENT
+	return ""
 
 # ------------------------------------------------------------------- parametri
 
@@ -696,6 +972,10 @@ func _bind_params() -> void:
 	_story_factor = maxf(0.0, float(params.get("story_factor", 0.0)))
 	_memory_decay = maxf(0.0, float(params.get("memory_decay_per_day", 0.0)))
 	_forget_below = maxf(0.0, float(params.get("forget_below", 0.0)))
+	_place_radius = maxi(0, int(params.get("place_radius", 0)))
+	_place_threshold = maxf(0.0, float(params.get("place_threshold", 0.0)))
+	_place_min_miracles = maxi(1, int(params.get("place_min_miracles", 1)))
+	_place_fade_ratio = clampf(float(params.get("place_fade_ratio", 0.0)), 0.0, 1.0)
 	_kinds = {}
 	var kinds: Dictionary = section("event_kinds")
 	for key: Variant in kinds:
