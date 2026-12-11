@@ -1,0 +1,29 @@
+# Ottimizzazioni e rifiniture · Optimizations and polish
+*Creata l'11/12/2026 · Created on 11 Dec 2026. Ogni voce ha una misura prima/dopo · Every item has a before/after
+measurement. [DATO]/[MEASURED] = misurato · measured; [STIMA]/[ESTIMATE] = da misurare · to be measured.*
+
+## Prestazioni · Performance
+| # | Italiano | English | Stato · Status |
+|---|---|---|---|
+| O1 | **Cambio di stagione senza scatti**: ridisegnare l'isola un pezzo (chunk) per fotogramma invece che tutta insieme; in futuro colori di stagione via shader. [DATO] a 1000x 6 scatti in 20 s, ~0,2 s su un core a ogni stagione | **Stutter-free season change**: rebuild one chunk per frame instead of the whole island at once; later, seasonal colours in a shader. [MEASURED] at 1000× 6 stutters in 20 s, ~0.2 s on one core per season | in corso · in progress (4c) |
+| O2 | Avvio senza blocco: primo disegno dell'isola su più fotogrammi ([DATO] ~220 ms) | Startup without freezing: first island build spread over several frames ([MEASURED] ~220 ms) | da fare · to do |
+| O3 | Modalità risparmio: FPS limitati e `low_processor_usage_mode` in pausa o con la finestra in secondo piano (Raspberry) | Power saving: capped FPS and `low_processor_usage_mode` when paused or unfocused (Raspberry) | da fare · to do |
+| O4 | Persone: bisogni aggiornati solo quando decidono; movimento dettagliato solo vicino alla camera ([DATO] ~3 µs per abitante per tick) | People: needs updated only when deciding; detailed movement only near the camera ([MEASURED] ~3 µs per inhabitant per tick) | dopo le persone · after people |
+| O5 | Percorsi: cache o mappe di flusso verso i luoghi comuni invece di A* per ogni viaggio ([DATO] 0,3 ms a percorso) | Paths: cache or flow fields towards common places instead of A* per trip ([MEASURED] 0.3 ms per path) | da fare · to do |
+| O6 | Dettaglio grafico: niente alberi e rocce a zoom molto lontano | Graphic LOD: no trees/rocks when zoomed far out | da fare · to do |
+| O7 | `state_hash()` costoso con mondi grandi: solo nei test | `state_hash()` is costly on big worlds: tests only | da controllare · to watch |
+| O8 | Interfaccia: aggiornare i testi solo quando cambiano | UI: update labels only when they change | da fare · to do |
+| O9 | **Benchmark grafico separato** (FPS, CPU, RAM con la finestra) | **Separate graphics benchmark** (FPS, CPU, RAM with a window) | da fare · to do |
+| O10 | Valori del terreno scritti due volte (JSON + codice, tenuti uguali da un test) | Terrain defaults written twice (JSON + code, kept equal by a test) | da decidere · to decide |
+
+## Rifiniture · Polish
+| # | Italiano | English | Stato · Status |
+|---|---|---|---|
+| R1 | Acqua animata (shader semplice) | Animated water (simple shader) | da fare · to do |
+| R2 | Ombre che girano con l'ora | Shadows that follow the time of day | da fare · to do |
+| R3 | Più varietà di alberi, fiori in primavera | More tree variety, spring flowers | da fare · to do |
+| R4 | Coste più morbide, spiagge e scogli | Softer coasts, beaches and cliffs | da fare · to do |
+| R5 | Tema grafico unico per l'interfaccia | Unified UI theme | da fare · to do |
+| R6 | Autunno meno arancione uniforme | Less uniformly orange autumn | da fare · to do |
+| R7 | Passaggio morbido dei colori tra stagioni | Smooth colour transition between seasons | da fare · to do |
+| R8 | **Gioco in italiano e inglese** (scelta nel menu, predefinita dalla lingua del sistema) | **Game in Italian and English** (menu choice, default from system language) | in corso · in progress (4c) |

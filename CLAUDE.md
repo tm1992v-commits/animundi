@@ -14,6 +14,8 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
   due dita = zoom, tocco = selezionare, pulsanti grandi), senza tastiera. L'interfaccia si adatta da uno schermo
   Raspberry da 3,5" (480×320, quello delle prove di Carmelo) fino al monitor del PC. Si prova sempre almeno a
   480×320, 800×480, 1280×720, 1920×1080.
+- **Due lingue (Carmelo 11/12):** il gioco in italiano e inglese (testi con `tr()`, scelta nel menu); documenti per
+  il pubblico in inglese e italiano.
 - Test: `godot --headless --path progetto -s res://tests/run_tests.gd` (uscita 0 = tutto ok).
 - Licenza **AGPL-3.0-or-later** (decisione di Carmelo 11/12, «evitare quanti più buchi possibili»; prima era GPL-3.0):
   `COPYING`, `COPYRIGHT.md`; riga SPDX in ogni file. Il codice resta libero anche se usato online. Si può vendere. Regole e algoritmi di altri: liberi da riusare riscritti. Codice o dati di terzi:
