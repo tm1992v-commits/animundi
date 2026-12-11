@@ -35,9 +35,10 @@ var world_seed: int = DEFAULT_SEED
 var speed: int = START_SPEED
 ## Limite di lavoro per fotogramma, in microsecondi (i test lo abbassano).
 var frame_budget_usec: int = FRAME_BUDGET_USEC
-## Il mondo in corso e il suo blocco terreno.
+## Il mondo in corso e i suoi blocchi terreno e natura.
 var world: World = null
 var terrain: TerrainSystem = null
+var nature: NatureSystem = null
 ## Tick eseguiti e tick scartati nell'ultimo fotogramma.
 var ticks_last_frame: int = 0
 var discarded_ticks_last_frame: int = 0
@@ -59,6 +60,9 @@ func new_world(seed_value: int) -> void:
 	terrain = TerrainSystem.new()
 	world.add_system(terrain)
 	terrain.generate(world)
+	nature = NatureSystem.new()
+	world.add_system(nature)
+	nature.generate(world)
 	_tick_remainder = 0.0
 	ticks_last_frame = 0
 	discarded_ticks_last_frame = 0

@@ -1,0 +1,62 @@
+# Compito 4c – Vedere e seguire le persone, primi poteri, due lingue, stagioni senza scatti
+
+## Obiettivo
+Domattina Carmelo fa la prima partita di prova: deve **vedere** il villaggio vivere, toccare una persona e leggerne
+la vita, seguirla, usare i primi poteri divini e leggere la cronaca e il Libro degli interventi. In italiano o inglese.
+
+## Leggi prima
+`../CLAUDE.md`, `../OTTIMIZZAZIONI.md` (O1, R8), `sim/life/*` (API pubbliche di LifeSystem), `sim/nature/*`,
+`render/*`, `ui/*`, `scenes/main.gd`, `../esempi/esempio_stile_01.py` (figurine delle persone, case con tetto rosso e
+ombra, cervi: stesso stile).
+
+## Cosa fare
+1. **Disegno** (`render/`):
+   - `render/village_renderer.gd`: case (come l'esempio: pareti chiara/scura, tetto a due falde, finestra gialla che
+     si accende di notte), piazza (lastricato chiaro), magazzino (con un mucchio che cresce con la scorta), cespugli
+     di bacche della natura (pallini rossi quando hanno cibo, niente in inverno).
+   - `render/people_renderer.gd`: figurine come l'esempio (corpo col colore dell'azione o del ruolo, testa color
+     pelle, ombra), bambini più piccoli, anziani un po' più chiari; dondolio quando camminano (animazione da codice,
+     con un hash puro per variare). Le posizioni si leggono ogni fotogramma con interpolazione morbida tra un tick e
+     l'altro. Disegno efficiente (una `MultiMeshInstance2D` o un `_draw` per gruppo); ordine di profondità coerente
+     col terreno (le persone dietro una collina non devono apparire davanti). Spiega nel rapporto come lo garantisci.
+   - Persona selezionata evidenziata (anello o freccia sopra la testa).
+2. **Stagioni senza scatti (O1)**: al cambio di stagione `terrain_renderer` ricostruisce **al massimo 2 chunk per
+   fotogramma** finché non ha finito (prima i chunk visibili). Misura prima/dopo con uno script in `/tmp/` che avvia la
+   scena a 1000x per 20 s (fotogrammi oltre 33 ms) e riporta i numeri.
+3. **Interfaccia** (`ui/`), sempre adattiva e utilizzabile col dito (regole del progetto):
+   - Tocco/clic: prima cerca una persona vicina al punto (`nearest_person`), altrimenti la casella.
+   - **Scheda persona**: nome, età, sesso, salute e bisogni come barre, cosa sta facendo, casa; famiglia (genitori,
+     partner, figli, fratelli) come **pulsanti** che aprono la scheda di quel parente; **biografia** (eventi della
+     persona dall'EventLog, in parole: «Nata in primavera dell'anno 1», «Si è unita a …», «Ha avuto un figlio: …»,
+     «Morta di vecchiaia a 63 anni»). Per i morti la scheda resta consultabile.
+   - Pulsante **Segui**: la camera segue la persona (si interrompe trascinando la mappa).
+   - **Poteri** nella scheda: Guarisci, Ferisci, Elimina (quest'ultimo chiede conferma). Mandano i comandi
+     `life_heal`, `life_harm`, `life_kill` con `world.commands.push(...)`.
+   - **Cronaca**: pannello apribile con gli ultimi eventi del mondo in parole (nascite, morti, coppie, case), i più
+     recenti in alto; toccando un evento con una persona si apre la sua scheda.
+   - **Libro degli interventi**: pannello apribile con gli interventi divini (eventi `divine_*` e comandi applicati):
+     cosa, quando (data di gioco), su chi, e le conseguenze dirette (es. dopo «Elimina» la morte; dopo «Guarisci» la
+     salute prima/dopo). Le conseguenze lontane arriveranno in futuro: lascia una sezione «Conseguenze successive»
+     vuota con la nota «in arrivo» / «coming soon».
+   - Barra in alto: popolazione viva e scorta di cibo accanto alla data.
+   - In modalità compatta (< 800 px) le schede occupano tutto lo schermo con un pulsante «×» grande.
+4. **Due lingue (R8)**: tutti i testi dell'interfaccia passano da `tr()`; traduzioni in `i18n/strings.csv` (formato
+   CSV di Godot: `keys,it,en`) registrate in `project.godot`; lingua predefinita dalla lingua del sistema (italiano se
+   è italiano, altrimenti inglese); scelta Italiano/English nel menu, ricordata in `user://settings.cfg`. Anche i nomi
+   delle stagioni, dei biomi, delle azioni, delle cause di morte e le frasi della biografia/cronaca.
+5. **Modalità foto**: aggiungi `--select=nearest` (seleziona la persona più vicina alla piazza e apre la scheda),
+   `--panel=chronicle|book` (apre il pannello) e `--lang=it|en`, `--days=N` (fa avanzare il mondo di N giorni prima della
+   foto, senza disegnare), così il direttore fotografa la scheda e i pannelli.
+6. **Test** (`tests/test_people_ui.gd`): le frasi della biografia per ogni tipo di evento esistono in it ed en; ogni
+   chiave usata con `tr()` esiste nel CSV (scansione dei file `ui/` e `render/`); la selezione preferisce la persona
+   alla casella; i poteri mandano il comando giusto; la ricostruzione graduale delle stagioni finisce entro
+   `ceil(16/2)` fotogrammi e non cambia lo stato del mondo.
+
+## Vincoli
+Scrivi solo in `render/`, `ui/`, `scenes/`, `i18n/`, `tests/test_people_ui.gd`, `project.godot` (solo
+localizzazione). Non toccare `sim/`, `data/`, `bench/` (se serve una funzione in `sim/life`, scrivilo nel rapporto e
+arrangiati con le API esistenti). SPDX, tipi statici, nessun asset esterno. Comandi Godot con `timeout` e `nice`;
+dopo classi nuove: `timeout 120 nice $GODOT --headless --path . --editor --quit`. Non aprire finestre.
+
+## Prove
+1. Tutti i test passano, nessun ERROR/WARNING. 2. `--quit-after 300` pulito. 3. Misura O1 prima/dopo nel rapporto.

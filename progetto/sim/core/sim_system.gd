@@ -4,6 +4,11 @@ extends RefCounted
 ## Base dei sistemi di simulazione.
 ## `World` li chiama in ordine di aggiunta: prima offre i comandi, poi esegue
 ## un tick. Un sistema non conosce gli altri, solo il mondo che lo contiene.
+##
+## REGOLA DI PROGETTO (accesso fra blocchi): un blocco può LEGGERE un altro
+## blocco e chiamarne le funzioni pubbliche documentate (quelle senza `_`
+## davanti); non tocca mai i suoi array interni. Il blocco si ottiene con
+## `world.get_system("nome")`; i legami forti restano solo comandi ed eventi.
 
 var system_name: String = ""
 

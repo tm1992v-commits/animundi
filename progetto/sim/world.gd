@@ -23,6 +23,15 @@ func _init(seed_value: int) -> void:
 func add_system(s: SimSystem) -> void:
 	systems.append(s)
 
+## Sistema registrato con quel nome, oppure null se non c'è. È l'unico modo
+## con cui un blocco può leggerne un altro: ne chiama le funzioni pubbliche,
+## non ne tocca mai gli array interni.
+func get_system(name: String) -> SimSystem:
+	for system: SimSystem in systems:
+		if system.system_name == name:
+			return system
+	return null
+
 func step() -> void:
 	var pending: Array[Dictionary] = commands.take_all()
 	for cmd: Dictionary in pending:
