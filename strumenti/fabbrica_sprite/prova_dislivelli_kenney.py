@@ -53,19 +53,21 @@ def importa(nome):
             c.parent = mappa[o.parent]
     return [c for o, c in mappa.items() if o.parent not in mappa]
 
-def metti(nome, x, y, z=0.0, gradi=0.0, scala=1.0, materiale=None, scala_z=1.0):
+def metti(nome, x, y, z=0.0, gradi=0.0, scala=1.0, materiale=None, scala_z=1.0, fianco=None):
     radici = importa(nome)
     m = (Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(gradi), 4, "Z") @ Matrix.Scale(scala, 4)
          @ Matrix.Diagonal((1.0, 1.0, scala_z, 1.0)))
     for r in radici:
         r.matrix_world = m @ r.matrix_world
-        if materiale:
+        if materiale or fianco:
             for o in [r] + list(r.children_recursive):
                 if o.type == "MESH":
                     o.data = o.data.copy()
                     for i, s in enumerate(o.data.materials):
-                        if s and s.name.startswith("grass"):
+                        if materiale and s and s.name.startswith("grass"):
                             o.data.materials[i] = materiale
+                        elif fianco and s and (s.name.startswith("stone") or s.name.startswith("dirt")):
+                            o.data.materials[i] = fianco
     return radici
 
 # --- mappa delle altezze: un'isola che sale da sud-ovest (mare) a nord-est (roccia)
@@ -92,6 +94,10 @@ SABBIA = materiale("grass_sabbia", (0.87, 0.81, 0.56))
 COLLINA = materiale("grass_collina", (0.56, 0.67, 0.41))
 ROCCIA = materiale("grass_roccia", (0.55, 0.53, 0.49))
 ACQUA = materiale("acqua", (0.23, 0.50, 0.75))
+# Pietra (Carmelo 11/12): fianchi che scuriscono a ogni gradino verso il basso, fino al quasi nero, e contorno
+# nero attorno a ogni terrazza di roccia (ogni terrazza è un oggetto a sé: il contorno segue la sua sagoma).
+OMBRA_PIETRA = [materiale("pietra_ombra_%d" % d, (max(0.07, 0.50 - 0.085 * d),) * 3) for d in range(8)]
+terrazze_roccia = {}
 
 terreno = []
 if MORBIDO:   # una sola lastra di mare sotto tutta l'isola: niente righe e niente buchi lungo le coste smussate
@@ -120,12 +126,18 @@ for (x, y), h in alt.items():
     angolo, sotto = quota_smusso(x, y, h) if MORBIDO else (None, h)
     for livello in range(h):
         tipo = "stone" if h >= 6 else "rock"
+        # quanti gradini sotto la cima: 0 = il più chiaro
+        fianco = OMBRA_PIETRA[min(7, h - 1 - livello)] if (MORBIDO and tipo == "stone") else None
         if angolo and livello >= sotto:
             # blocco diagonale alto 1 schiacciato a un quarto: da -0,05..0,95 a -0,05..0,20
-            terreno += metti("cliff_blockDiagonal_" + tipo, x, y, livello * GRADINO - 0.0375,
-                             ROT_ANGOLO[angolo], 1.0, top_mat, 0.25)
+            nuovi = metti("cliff_blockDiagonal_" + tipo, x, y, livello * GRADINO - 0.0375,
+                          ROT_ANGOLO[angolo], 1.0, top_mat, 0.25, fianco)
         else:
-            terreno += metti("cliff_blockQuarter_" + tipo, x, y, livello * GRADINO, 0, 1.0, top_mat)
+            nuovi = metti("cliff_blockQuarter_" + tipo, x, y, livello * GRADINO, 0, 1.0, top_mat, 1.0, fianco)
+        if fianco:
+            terrazze_roccia.setdefault(h, []).extend(nuovi)
+        else:
+            terreno += nuovi
 
 # --- decorazioni: pini nostri (3D, come la prova piatta), rocce Kenney, cespugli e fiori
 verdi = [materiale("pino_a", (0.10, 0.30, 0.10)), materiale("pino_b", (0.13, 0.36, 0.12)),
@@ -173,13 +185,28 @@ if MORBIDO:
                   rng.uniform(0, 360), 0.55)
         t += 0.028
     # un solo pezzo di terreno: il contorno segue la sagoma dell'isola e non ogni casella
-    bpy.ops.object.select_all(action="DESELECT")
-    pezzi = [o for r in terreno for o in [r] + list(r.children_recursive) if o.type == "MESH"]
-    for o in pezzi:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = pezzi[0]
-    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
-    bpy.ops.object.join()
+    def unisci(radici):
+        bpy.ops.object.select_all(action="DESELECT")
+        pezzi = [o for r in radici for o in [r] + list(r.children_recursive) if o.type == "MESH"]
+        for o in pezzi:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = pezzi[0]
+        bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+        bpy.ops.object.join()
+    unisci(terreno)
+    NERO = materiale("contorno_nero", (0.02, 0.02, 0.02))
+    NERO.use_backface_culling = True
+    for radici in terrazze_roccia.values():
+        unisci(radici)
+        # contorno nero spesso: guscio rovesciato un po' più grande (si vedono solo le sue facce posteriori)
+        o = bpy.context.view_layer.objects.active
+        o.data.materials.append(NERO)
+        mod = o.modifiers.new("contorno", "SOLIDIFY")
+        mod.thickness = 0.035
+        mod.offset = 1.0
+        mod.use_flip_normals = True
+        mod.use_rim = False
+        mod.material_offset = len(o.data.materials) - 1
 
 for m in bpy.data.materials:   # prato Kenney (verde acqua) portato al nostro verde
     if m.name.startswith("grass") and m.name not in ("grass_sabbia", "grass_collina", "grass_roccia"):
@@ -197,6 +224,8 @@ print("MATERIALI", sorted({m.name for m in bpy.data.materials}))
 stile.colori_srgb_a_lineare()
 
 stile.applica_stile(scena, LATO // 2, "texture", "oggetti")
+if MORBIDO:
+    scena.display.shading.show_backface_culling = True   # serve al guscio del contorno nero
 scena.render.film_transparent = False
 scena.render.resolution_x = LATO
 scena.render.resolution_y = int(LATO * 9 / 16)

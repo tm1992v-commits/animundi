@@ -64,7 +64,11 @@ Il quadrato viene dalla disposizione, non dai modelli. Provato in `prova_dislive
 4. **Sentieri e strade curvi.** Nella prova c'è un sentiero di pietre libere lungo una curva. Nel gioco le strade
    del 7c seguono già i cammini: con i pezzi `ground_pathBend/Corner/Split` scelti dalla maschera dei 4 vicini
    vengono curve. Lo stesso vale per i fiumi (`ground_riverBend/Corner`).
-5. **Ancora da provare:** case con direzioni diverse (il 7c le orienta già verso la strada) e campi di misure
+5. **Roccia con profondità (Carmelo 11/12: «contorni di nero e sfumature di grigio più scuro e nero»).** I fianchi
+   della pietra scuriscono di circa l'8 % a ogni gradino sotto la cima, fino al quasi nero. Ogni terrazza di
+   roccia ha un contorno nero spesso (nella prova è un guscio rovesciato). Nel 9b la sfumatura si ottiene con un
+   fianco preresso per profondità (0-7) e il contorno con una linea nera sulla sagoma della piastrella di roccia.
+6. **Ancora da provare:** case con direzioni diverse (il 7c le orienta già verso la strada) e campi di misure
    diverse, quando la simulazione avrà i campi. Una parte di blocchi resta: è lo stile Kenney.
 
 ## Tre strade possibili, e quale consiglio
