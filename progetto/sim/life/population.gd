@@ -20,8 +20,14 @@ const ACTION_COLLECT: int = 2
 const ACTION_SLEEP: int = 3
 const ACTION_SOCIALIZE: int = 4
 const ACTION_IDLE: int = 5
-const ACTION_COUNT: int = 6
-const ACTION_KEYS: PackedStringArray = ["none", "eat", "collect", "sleep", "socialize", "idle"]
+## Azioni di lavoro: la legna si taglia al bosco e si porta al magazzino, la
+## casa si costruisce alla porta del cantiere.
+const ACTION_CHOP: int = 6
+const ACTION_BUILD: int = 7
+const ACTION_COUNT: int = 8
+const ACTION_KEYS: PackedStringArray = [
+	"none", "eat", "collect", "sleep", "socialize", "idle", "chop", "build",
+]
 
 ## Cause di morte: la prima voce è «nessuna» (persona viva).
 const CAUSE_NONE: int = 0
@@ -61,6 +67,15 @@ var social: PackedFloat32Array = PackedFloat32Array()
 var health: PackedFloat32Array = PackedFloat32Array()
 ## Cibo raccolto e non ancora depositato nel magazzino.
 var carried_food: PackedInt32Array = PackedInt32Array()
+## Legna tagliata e non ancora depositata (nel magazzino o al cantiere).
+var carried_wood: PackedInt32Array = PackedInt32Array()
+## Tick di lavoro che restano da fare sul posto (tagliare il bosco, lavorare al
+## cantiere): a zero la persona cambia fase o chiude l'obiettivo.
+var work_left: PackedInt32Array = PackedInt32Array()
+## Casella di bosco scelta per tagliare (indice della natura), -1 = nessuna.
+var wood_cell: PackedInt32Array = PackedInt32Array()
+## Cantiere su cui sta lavorando (indice del villaggio), -1 = nessuno.
+var job_site: PackedInt32Array = PackedInt32Array()
 ## Personalità: tre tratti in 0..1.
 var trait_industrious: PackedFloat32Array = PackedFloat32Array()
 var trait_sociable: PackedFloat32Array = PackedFloat32Array()
@@ -123,6 +138,10 @@ func add_person(p_first_name: String, p_surname: String, p_sex: int, p_birth_tic
 	social.append(p_social)
 	health.append(clampf(start_health, 0.0, 1.0))
 	carried_food.append(0)
+	carried_wood.append(0)
+	work_left.append(0)
+	wood_cell.append(-1)
+	job_site.append(-1)
 	trait_industrious.append(p_industrious)
 	trait_sociable.append(p_sociable)
 	trait_cautious.append(p_cautious)
@@ -191,6 +210,10 @@ func set_dead(id: int, tick: int, cause: int) -> int:
 	target_y[id] = -1
 	action[id] = ACTION_NONE
 	carried_food[id] = 0
+	carried_wood[id] = 0
+	work_left[id] = 0
+	wood_cell[id] = -1
+	job_site[id] = -1
 	pregnancy_due[id] = -1
 	food_spot[id] = -1
 	food_spot_day[id] = -1
@@ -343,6 +366,10 @@ func to_dict() -> Dictionary:
 		"social": social.duplicate(),
 		"health": health.duplicate(),
 		"carried_food": carried_food.duplicate(),
+		"carried_wood": carried_wood.duplicate(),
+		"work_left": work_left.duplicate(),
+		"wood_cell": wood_cell.duplicate(),
+		"job_site": job_site.duplicate(),
 		"trait_industrious": trait_industrious.duplicate(),
 		"trait_sociable": trait_sociable.duplicate(),
 		"trait_cautious": trait_cautious.duplicate(),
@@ -379,6 +406,11 @@ func from_dict(d: Dictionary) -> void:
 	social = _float_table(d.get("social", null))
 	health = _float_table(d.get("health", null))
 	carried_food = _int_table(d.get("carried_food", null))
+	var total: int = count()
+	carried_wood = _fit_int_table(d.get("carried_wood", null), total, 0)
+	work_left = _fit_int_table(d.get("work_left", null), total, 0)
+	wood_cell = _fit_int_table(d.get("wood_cell", null), total, -1)
+	job_site = _fit_int_table(d.get("job_site", null), total, -1)
 	trait_industrious = _float_table(d.get("trait_industrious", null))
 	trait_sociable = _float_table(d.get("trait_sociable", null))
 	trait_cautious = _float_table(d.get("trait_cautious", null))

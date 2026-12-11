@@ -56,6 +56,17 @@ const EVENT_VILLAGE_FOUNDED: String = "village_founded"
 const EVENT_DIVINE_HEAL: String = "divine_heal"
 const EVENT_DIVINE_HARM: String = "divine_harm"
 const EVENT_DIVINE_KILL: String = "divine_kill"
+## Comando con cui un altro blocco (o, un giorno, il giocatore) assegna un lavoro
+## a una persona al posto della scelta automatica: argomenti `id` e `action`
+## («chop» o «build»), più `x`/`y` per il bosco e `site` per il cantiere.
+const COMMAND_ASSIGN: String = "life_assign"
+## Nomi delle azioni di lavoro accettate da `life_assign`, nell'ordine di
+## `LifePopulation.ACTION_*`: la scelta passa da `choose_work` con l'azione come
+## dato, mai da un ramo speciale.
+const WORK_ACTIONS: Dictionary = {
+	"chop": LifePopulation.ACTION_CHOP,
+	"build": LifePopulation.ACTION_BUILD,
+}
 
 ## Valori predefiniti, identici a `data/life.json`: servono se il file manca, è
 ## rotto o incompleto. Un test controlla che restino allineati al file.
@@ -74,7 +85,9 @@ const DEFAULT_PARAMS: Dictionary = {
 		"warehouse_min_distance": 2,
 		"warehouse_max_distance": 7,
 		"initial_food_stock": 600,
+		"initial_wood_stock": 30,
 		"stock_capacity": 2600,
+		"stock_capacity_per_house": 250,
 		"house_build_days": 20,
 		"narrow_strip_closed_sides": 2,
 		"plaza_radius": 1,
@@ -173,6 +186,25 @@ const DEFAULT_PARAMS: Dictionary = {
 		"child_age": 8,
 		"idle_radius": 3,
 	},
+	"work": {
+		"min_age": 12,
+		"max_age": 68,
+		"chop_weight": 0.85,
+		"build_weight": 1.5,
+		"build_neighbour_factor": 0.4,
+		"build_well_scarcity": 0.35,
+		"chop_floor": 0.35,
+		"wood_carry": 8,
+		"chop_per_tick": 1,
+		"chop_ticks": 6,
+		"build_carry": 6,
+		"build_ticks": 8,
+		"wood_stock_capacity": 400,
+		"wood_per_house": 12,
+		"build_work_per_day": 24,
+		"search_near_radius": 6,
+		"search_far_radius": 16,
+	},
 }
 
 ## Parametri della vita (da JSON, completati con i predefiniti).
@@ -224,6 +256,9 @@ var path_searches: int = 0
 ## Quante volte una coppia non ha trovato posto per una casa nuova: solo una
 ## misura per il banco di prova, non entra nello stato salvato.
 var house_spot_failures: int = 0
+## Tick di lavoro passati davvero sui cantieri: solo una misura per il banco di
+## prova, non entra nello stato salvato.
+var build_work_done: int = 0
 ## Versione delle strutture del villaggio: sale a ogni struttura nuova (o quando
 ## la navigazione viene rifatta). I cammini più vecchi vanno ricalcolati.
 var structures_version: int = 0
@@ -241,6 +276,9 @@ var _scarcity: float = 0.0
 ## è solo una scorciatoia, il risultato della ricerca è sempre lo stesso).
 var _food_cache: Dictionary = {}
 var _food_cache_day: int = -1
+## Lo stesso per i boschi: casella di legna più vicina per blocco e isola.
+var _wood_cache: Dictionary = {}
+var _wood_cache_day: int = -1
 ## Pianta «lontana» conosciuta per blocco e isola (il ripiego quando vicino non
 ## c'è più cibo). Come la memoria delle persone, fa parte dello stato: si salva,
 ## così una ricarica non cambia la scelta.
@@ -310,6 +348,29 @@ var _distance_penalty: float = 0.0
 var _child_age: int = 0
 var _idle_radius: int = 0
 var _stock_capacity: int = 0
+## Capienza di cibo che si aggiunge per ogni casa: un villaggio più grande ha un
+## magazzino più grande e passa l'inverno senza restare a secco.
+var _stock_capacity_per_house: int = 0
+## Lavoro: età minima e massima di chi lavora, pesi della scelta, quanta legna
+## sta in spalla, quanta ne porta un muratore, quanti tick dura un turno di
+## lavoro, legna per casa, tick di lavoro al giorno perché il cantiere avanzi.
+var _work_min_age: int = 12
+var _work_max_age: int = 68
+var _chop_weight: float = 0.0
+var _build_weight: float = 0.0
+var _build_neighbour_factor: float = 0.0
+var _build_well_scarcity: float = 0.0
+var _chop_floor: float = 0.0
+var _wood_carry: int = 0
+var _chop_per_tick: int = 1
+var _chop_ticks: int = 1
+var _build_carry: int = 0
+var _build_ticks: int = 1
+var _wood_capacity: int = 0
+var _wood_per_house: int = 0
+var _build_work_per_day: int = 0
+var _wood_search_near: int = 0
+var _wood_search_far: int = 0
 var _house_min_distance: int = 0
 var _house_max_distance: int = 0
 var _house_build_days: int = 0
@@ -368,6 +429,7 @@ func generate(world: World) -> void:
 		return
 	village.plaza = site
 	village.stock = int(section("village")["initial_food_stock"])
+	village.wood_stock = int(section("village")["initial_wood_stock"])
 	_place_warehouse()
 	_build_ground_field()
 	var stream: RandomNumberGenerator = world.rng.stream(SYSTEM_NAME)
@@ -380,6 +442,7 @@ func generate(world: World) -> void:
 		"population": population.alive_count(),
 		"houses": village.house_count(),
 		"food": village.stock,
+		"wood": village.wood_stock,
 	})
 
 ## Un tick: bisogni e salute di tutti, al massimo un passo verso l'obiettivo,
@@ -413,6 +476,9 @@ func apply_command(world: World, cmd: Dictionary) -> bool:
 	if type == COMMAND_AVOID_AREA:
 		_ensure_bindings(world)
 		return _apply_avoid_area(cmd)
+	if type == COMMAND_ASSIGN:
+		_ensure_bindings(world)
+		return _apply_assign(cmd)
 	if type != COMMAND_HEAL and type != COMMAND_HARM and type != COMMAND_KILL:
 		return false
 	_ensure_bindings(world)
@@ -454,6 +520,58 @@ func apply_command(world: World, cmd: Dictionary) -> bool:
 		"health_before": before,
 	})
 	_kill(world, id, LifePopulation.CAUSE_DIVINE, tick_now)
+	return true
+
+## Applica `life_assign` (id, action, x/y oppure site): assegna un lavoro a una
+## persona al posto della scelta automatica. La scelta passa comunque da
+## `choose_work` (che dà il piano di ripiego quando x/y non sono indicati), con
+## l'azione come dato. Falso se la persona non è viva, se l'azione non è un
+## lavoro o se la casella/il cantiere chiesti non ci sono.
+func _apply_assign(cmd: Dictionary) -> bool:
+	var args: Dictionary = cmd.get("args", {})
+	var id: int = int(args.get("id", -1))
+	if not population.is_alive(id):
+		return false
+	var action_name: String = str(args.get("action", ""))
+	if not WORK_ACTIONS.has(action_name):
+		return false
+	var action: int = int(WORK_ACTIONS[action_name])
+	var x: int = _int_arg(args, "x")
+	var y: int = _int_arg(args, "y")
+	var site: int = _int_arg(args, "site")
+	if site == INVALID_ARG:
+		site = -1
+	if action == LifePopulation.ACTION_CHOP:
+		site = -1
+		if x != INVALID_ARG and y != INVALID_ARG:
+			var cell: int = _nature.wood_index_at(x, y) if _nature != null else -1
+			if not _wood_cell_usable(cell):
+				return false
+			return _start_work(id, action, Vector2i(x, y), cell, -1)
+	else:
+		if site < 0 or site >= village.build_count():
+			return false
+		var door: Vector2i = village.build_door(site)
+		if door.x < 0:
+			return false
+		return _start_work(id, action, door, -1, site)
+	var plan: Dictionary = choose_work(id, last_tick)
+	if plan.is_empty() or int(plan["action"]) != action:
+		return false
+	return _start_work(id, action, Vector2i(int(plan["x"]), int(plan["y"])),
+			int(plan.get("cell", -1)), int(plan.get("site", -1)))
+
+## Fissa l'obiettivo di un lavoro scelto (dalla decisione automatica o da un
+## comando) e i dati del lavoro; falso se non c'è cammino.
+func _start_work(id: int, action: int, goal: Vector2i, cell: int, site: int) -> bool:
+	if not _set_goal(id, action, goal.x, goal.y):
+		return false
+	population.wood_cell[id] = cell
+	population.job_site[id] = site
+	if action == LifePopulation.ACTION_CHOP:
+		population.work_left[id] = _chop_ticks
+	else:
+		population.work_left[id] = _build_ticks
 	return true
 
 ## Applica `life_avoid_area`: aggiorna l'elenco delle aree da evitare (o ne
@@ -556,6 +674,7 @@ func person_info(id: int) -> Dictionary:
 	var cause_id: int = int(population.death_cause[id])
 	var action_id: int = clampi(int(population.action[id]), 0, LifePopulation.ACTION_COUNT - 1)
 	var due: int = int(population.pregnancy_due[id])
+	var detail: Dictionary = action_detail(id)
 	return {
 		"id": id,
 		"first_name": population.first_name[id],
@@ -577,8 +696,11 @@ func person_info(id: int) -> Dictionary:
 		"energy": float(population.energy[id]),
 		"social": float(population.social[id]),
 		"carried_food": int(population.carried_food[id]),
+		"carried_wood": int(population.carried_wood[id]),
 		"action": LifePopulation.ACTION_KEYS[action_id],
 		"action_id": action_id,
+		"action_key": str(detail["key"]),
+		"action_args": detail["args"],
 		"indoors": int(population.indoors[id]) != 0,
 		"moving": int(population.target_x[id]) >= 0,
 		"x": int(population.pos_x[id]),
@@ -597,6 +719,23 @@ func person_info(id: int) -> Dictionary:
 			"cautious": float(population.trait_cautious[id]),
 		},
 	}
+
+## Come si racconta quello che la persona sta facendo: la chiave di testo (da
+## tradurre nell'interfaccia) e i suoi argomenti. Chi porta la legna al
+## magazzino lo dice, e chi costruisce dice di chi sarà la casa.
+func action_detail(id: int) -> Dictionary:
+	var action_id: int = clampi(int(population.action[id]), 0, LifePopulation.ACTION_COUNT - 1)
+	var key: String = "action_" + LifePopulation.ACTION_KEYS[action_id]
+	var args: Array = []
+	if action_id == LifePopulation.ACTION_CHOP and int(population.carried_wood[id]) > 0:
+		key = "action_carry_wood"
+	elif action_id == LifePopulation.ACTION_BUILD:
+		var site: int = int(population.job_site[id])
+		if site >= 0 and site < village.build_count():
+			var owner: int = int(village.build_partner_a[site])
+			if population.exists(owner):
+				args = ["%s %s" % [population.first_name[owner], population.surname[owner]]]
+	return {"key": key, "args": args}
 
 ## Vero se la persona è dentro casa (arrivata alla porta e a dormire).
 func indoors(id: int) -> bool:
@@ -656,21 +795,35 @@ func houses() -> Array[Dictionary]:
 		})
 	for site: int in range(village.build_count()):
 		var waiting: Array[int] = []
+		var reserved: int = int(village.build_house_index[site])
+		if reserved >= 0:
+			for id: int in range(population.count()):
+				if population.alive[id] != 0 and int(population.house[id]) == reserved:
+					waiting.append(id)
 		var site_door: Vector2i = village.build_door(site)
-		var type_name: String = village.build_type[site]
+		var site_type: String = village.build_type[site]
 		result.append({
-			"index": -1,
+			"index": reserved,
 			"x": int(village.build_x[site]),
 			"y": int(village.build_y[site]),
-			"type": type_name,
+			"type": site_type,
 			"direction": int(village.build_dir[site]),
-			"cells": village.type_cells_of(type_name),
+			"cells": village.type_cells_of(site_type),
 			"door_x": site_door.x,
 			"door_y": site_door.y,
 			"inhabitants": waiting,
 			"building": true,
+			"progress": village.build_progress(site, _house_build_days),
+			"wood": int(village.build_wood[site]),
+			"wood_need": int(village.build_wood_need[site]),
 		})
 	return result
+
+## Quanta scorta di cibo sta nel magazzino adesso: la capienza base dei dati più
+## `stock_capacity_per_house` per ogni casa. Un villaggio grande ha un magazzino
+## più grande, se no d'inverno resta a secco (`data/life.json`).
+func stock_capacity() -> int:
+	return _stock_capacity + _stock_capacity_per_house * village.house_count()
 
 ## Il villaggio in breve: piazza, magazzino con la sua porta, scorta e
 ## popolazione.
@@ -683,7 +836,9 @@ func village_info() -> Dictionary:
 		"warehouse_door_x": village.warehouse_door.x,
 		"warehouse_door_y": village.warehouse_door.y,
 		"stock": village.stock,
-		"stock_capacity": _stock_capacity,
+		"stock_capacity": stock_capacity(),
+		"wood_stock": village.wood_stock,
+		"wood_capacity": _wood_capacity,
 		"population": population.alive_count(),
 		"houses": village.house_count(),
 		"building": village.build_count(),
@@ -718,6 +873,7 @@ func stats() -> Dictionary:
 		"houses": village.house_count(),
 		"population": population.alive_count(),
 		"food": village.stock,
+		"wood": village.wood_stock,
 	}
 
 ## Stato completo del blocco: persone, villaggio e contatori. Mappa e natura
@@ -747,6 +903,8 @@ func from_dict(d: Dictionary) -> void:
 	_scarcity = float(d.get("scarcity", 0.0))
 	structures_version = int(d.get("structures_version", 0))
 	_far_food_cache = {}
+	_wood_cache = {}
+	_wood_cache_day = -1
 	var far_food: Variant = d.get("far_food", {})
 	if far_food is Dictionary:
 		_far_food_cache = far_food
@@ -840,6 +998,10 @@ func _act(id: int, hour: int) -> void:
 			_eat_here(id)
 		LifePopulation.ACTION_COLLECT:
 			_collect_here(id)
+		LifePopulation.ACTION_CHOP:
+			_chop_here(id)
+		LifePopulation.ACTION_BUILD:
+			_build_here(id)
 		LifePopulation.ACTION_SLEEP:
 			_sleep_here(id, hour)
 		LifePopulation.ACTION_SOCIALIZE:
@@ -875,7 +1037,7 @@ func _eat_here(id: int) -> void:
 func _collect_here(id: int) -> void:
 	var pop: LifePopulation = population
 	if pop.pos_x[id] == village.warehouse_door.x and pop.pos_y[id] == village.warehouse_door.y:
-		village.stock = mini(_stock_capacity, village.stock + int(pop.carried_food[id]))
+		village.stock = mini(stock_capacity(), village.stock + int(pop.carried_food[id]))
 		pop.carried_food[id] = 0
 		_clear_goal(id)
 		return
@@ -892,6 +1054,94 @@ func _collect_here(id: int) -> void:
 	else:
 		pop.food_spot[id] = -1
 		_clear_goal(id)
+
+## Taglio: al bosco prende legna per qualche tick, poi la porta al magazzino
+## (alla sua porta). Chi ha la legna in spalla pensa solo a consegnarla.
+func _chop_here(id: int) -> void:
+	var pop: LifePopulation = population
+	if _at_warehouse_door(pop.pos_x[id], pop.pos_y[id]):
+		village.wood_stock = mini(_wood_capacity,
+				village.wood_stock + int(pop.carried_wood[id]))
+		pop.carried_wood[id] = 0
+		pop.work_left[id] = 0
+		_clear_goal(id)
+		return
+	if int(pop.carried_wood[id]) >= _wood_carry or int(pop.work_left[id]) <= 0:
+		_go_deliver_wood(id)
+		return
+	var cell: int = int(pop.wood_cell[id])
+	if not _wood_cell_usable(cell) or _nature.wood_position(cell) != Vector2i(
+			pop.pos_x[id], pop.pos_y[id]):
+		# Il bosco scelto non ha più legna (o la casella non è più quella): la
+		# prossima decisione ne cerca un altro.
+		pop.wood_cell[id] = -1
+		if int(pop.carried_wood[id]) > 0:
+			_go_deliver_wood(id)
+		else:
+			_clear_goal(id)
+		return
+	var taken: int = _nature.chop(cell, _chop_per_tick)
+	pop.carried_wood[id] = int(pop.carried_wood[id]) + taken
+	pop.work_left[id] = int(pop.work_left[id]) - 1
+	if int(pop.carried_wood[id]) >= _wood_carry or int(pop.work_left[id]) <= 0:
+		_go_deliver_wood(id)
+
+## Manda chi ha la legna in spalla al magazzino; se non c'è cammino chiude
+## l'obiettivo (la legna resta in spalla e la consegna al prossimo tentativo).
+func _go_deliver_wood(id: int) -> void:
+	population.work_left[id] = 0
+	if not _set_goal(id, LifePopulation.ACTION_CHOP, village.warehouse_door.x,
+			village.warehouse_door.y):
+		_clear_goal(id)
+
+## Cantiere: alla porta del cantiere porta la legna che ha in spalla e lavora un
+## tick; alla porta del magazzino prende la legna che serve al cantiere. Senza
+## legna da portare e senza lavoro da fare chiude l'obiettivo e torna domani.
+func _build_here(id: int) -> void:
+	var pop: LifePopulation = population
+	var site: int = int(pop.job_site[id])
+	if site < 0 or site >= village.build_count():
+		pop.job_site[id] = -1
+		_clear_goal(id)
+		return
+	if _at_warehouse_door(pop.pos_x[id], pop.pos_y[id]):
+		var missing: int = village.build_wood_missing(site)
+		var take: int = mini(mini(_build_carry, village.wood_stock), missing)
+		if take > 0:
+			village.wood_stock -= take
+			pop.carried_wood[id] = int(pop.carried_wood[id]) + take
+		var door: Vector2i = village.build_door(site)
+		if not _set_goal(id, LifePopulation.ACTION_BUILD, door.x, door.y):
+			_clear_goal(id)
+		return
+	var carried: int = int(pop.carried_wood[id])
+	if carried > 0:
+		var give: int = mini(carried, village.build_wood_missing(site))
+		if give > 0:
+			village.build_wood[site] = int(village.build_wood[site]) + give
+			pop.carried_wood[id] = carried - give
+	var worked: bool = false
+	if int(village.build_work[site]) < _build_work_per_day:
+		village.build_work[site] = int(village.build_work[site]) + 1
+		build_work_done += 1
+		worked = true
+		if int(village.build_helper[site]) < 0 or int(village.build_helper[site]) == id:
+			if id != int(village.build_partner_a[site]) \
+					and id != int(village.build_partner_b[site]):
+				village.build_helper[site] = id
+	pop.work_left[id] = maxi(0, int(pop.work_left[id]) - 1)
+	if int(pop.carried_wood[id]) > 0:
+		var site_door: Vector2i = village.build_door(site)
+		if not _set_goal(id, LifePopulation.ACTION_BUILD, site_door.x, site_door.y):
+			_clear_goal(id)
+		return
+	if not worked or int(pop.work_left[id]) <= 0:
+		# Turno finito (o giornata di lavoro già compiuta): si chiude qui.
+		_clear_goal(id)
+
+## Vero se la casella è quella da cui si entra nel magazzino.
+func _at_warehouse_door(x: int, y: int) -> bool:
+	return x == village.warehouse_door.x and y == village.warehouse_door.y
 
 ## Sonno: alla porta di casa l'energia risale e la persona risulta «dentro»
 ## (non si disegna per strada); ci si sveglia solo di giorno e con la carica
@@ -928,6 +1178,7 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 	var best_action: int = LifePopulation.ACTION_NONE
 	var best_x: int = -1
 	var best_y: int = -1
+	var best_work: Dictionary = {}
 	var score: float = 0.0
 	var distance: int = 0
 
@@ -958,7 +1209,7 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 	# tratto laborioso e la scorta bassa rispetto alla popolazione.
 	var carried: int = int(pop.carried_food[id])
 	if age >= _collect_min_age and age <= _collect_max_age \
-			and (village.stock < _stock_capacity or carried > 0):
+			and (village.stock < stock_capacity() or carried > 0):
 		var job_x: int = -1
 		var job_y: int = -1
 		if carried > 0:
@@ -981,6 +1232,20 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 				best_action = LifePopulation.ACTION_COLLECT
 				best_x = job_x
 				best_y = job_y
+
+	# Lavorare: tagliare legna e costruire. Solo di giorno, mai per i bambini e
+	# per gli anziani (età minima e massima nei dati). La scelta passa tutta da
+	# `choose_work`, che può ricevere l'azione anche da un comando esterno.
+	if not night:
+		var work: Dictionary = choose_work(id, tick_now)
+		if not work.is_empty():
+			var work_score: float = float(work["score"])
+			if work_score > best_score:
+				best_score = work_score
+				best_action = int(work["action"])
+				best_x = int(work["x"])
+				best_y = int(work["y"])
+				best_work = work
 
 	# Dormire: alla porta di casa, molto più appetibile di notte.
 	var home_x: int = pos_x_value
@@ -1032,6 +1297,7 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 		_clear_goal(id)
 		return
 	if _set_goal(id, best_action, best_x, best_y):
+		_begin_work(id, best_action, best_work)
 		return
 	_clear_goal(id)
 	if attempts_left > 0:
@@ -1083,6 +1349,165 @@ func _random_idle_spot(home: Vector2i, stream: RandomNumberGenerator) -> Vector2
 	var radius: int = _idle_radius
 	return Vector2i(home.x + stream.randi_range(-radius, radius),
 			home.y + stream.randi_range(-radius, radius))
+
+# --- lavoro ------------------------------------------------------------------
+
+## L'unico punto in cui si sceglie un lavoro: tagliare legna o costruire. Ci
+## passano la scelta automatica (`_decide`) e il comando esterno `life_assign`,
+## con l'azione come dato: nessun ramo speciale altrove.
+##
+## Restituisce {} se non c'è niente da fare per questa persona; altrimenti
+## `action` (ACTION_CHOP o ACTION_BUILD), `x`/`y` (la casella dove andare),
+## `score` (per il confronto con le altre azioni), `cell` (la casella di bosco)
+## e `site` (il cantiere). Chi ha la legna in spalla ha sempre un piano a
+## priorità infinita: prima si consegna.
+func choose_work(id: int, tick_now: int) -> Dictionary:
+	if _nature == null or not population.is_alive(id):
+		return {}
+	var age: int = population.age_years(id, tick_now)
+	if age < _work_min_age or age > _work_max_age:
+		return {}
+	var x: int = int(population.pos_x[id])
+	var y: int = int(population.pos_y[id])
+	if int(population.carried_wood[id]) > 0:
+		var site: int = int(population.job_site[id])
+		if int(population.action[id]) == LifePopulation.ACTION_BUILD \
+				and site >= 0 and site < village.build_count():
+			var door: Vector2i = village.build_door(site)
+			if door.x >= 0:
+				return _work_plan(LifePopulation.ACTION_BUILD, door, INF, -1, site)
+		return _work_plan(LifePopulation.ACTION_CHOP, village.warehouse_door, INF, -1, -1)
+	var best: Dictionary = {}
+	var best_score: float = -INF
+	var penalty: float = _distance_penalty
+	var industry: float = (1.0 - _trait_weight) \
+			+ _trait_weight * float(population.trait_industrious[id])
+	var pending: int = _wood_missing_for_sites()
+	var ratio: float = clampf(float(village.wood_stock) / float(_wood_capacity), 0.0, 1.0)
+	# Si taglia solo finché il magazzino non basta ai cantieri che aspettano: la
+	# legna non si accumula per il gusto di farlo e chi raccoglie cibo resta al
+	# suo lavoro. Con la scorta abbondante il taglio non è nemmeno una scelta.
+	if _nature.wood_count() > 0 and (village.wood_stock < pending
+			or village.wood_stock < _wood_per_house * 2):
+		var cell: int = _wood_spot(x, y, tick_now)
+		if cell >= 0:
+			var position: Vector2i = _nature.wood_position(cell)
+			var distance: int = absi(x - position.x) + absi(y - position.y)
+			var score: float = _chop_weight \
+					* (_chop_floor + (1.0 - _chop_floor) * (1.0 - ratio)) * industry \
+					- penalty * float(distance)
+			best = _work_plan(LifePopulation.ACTION_CHOP, position, score, cell, -1)
+			best_score = score
+	for site: int in range(village.build_count()):
+		if int(village.build_days_left[site]) <= 0:
+			continue
+		var factor: float = _build_factor(id, site)
+		if factor <= 0.0:
+			continue
+		var missing: int = village.build_wood_missing(site)
+		if missing > 0 and village.wood_stock <= 0:
+			continue
+		var goal: Vector2i = village.build_door(site)
+		if missing > 0:
+			goal = village.warehouse_door
+		if goal.x < 0 or not _walkable(goal.x, goal.y):
+			continue
+		var distance: int = absi(x - goal.x) + absi(y - goal.y)
+		var score: float = _build_weight * factor * industry - penalty * float(distance)
+		if score > best_score:
+			best_score = score
+			best = _work_plan(LifePopulation.ACTION_BUILD, goal, score, -1, site)
+	return best
+
+## Un piano di lavoro, con la stessa forma per tutte le azioni.
+func _work_plan(action: int, goal: Vector2i, score: float, cell: int,
+		site: int) -> Dictionary:
+	return {"action": action, "x": goal.x, "y": goal.y, "score": score,
+			"cell": cell, "site": site}
+
+## Quanto vale per questa persona lavorare al cantiere `site`: 1 per i due futuri
+## abitanti, un po' meno per un vicino, e solo se il villaggio sta bene (cibo non
+## scarso). 0 = questa persona non ci lavora.
+func _build_factor(id: int, site: int) -> float:
+	if id == int(village.build_partner_a[site]) or id == int(village.build_partner_b[site]):
+		return 1.0
+	if _scarcity > _build_well_scarcity:
+		return 0.0
+	return _build_neighbour_factor
+
+## Legna che manca a tutti i cantieri aperti.
+func _wood_missing_for_sites() -> int:
+	var total: int = 0
+	for site: int in range(village.build_count()):
+		total += village.build_wood_missing(site)
+	return total
+
+## Fissa, dopo aver scelto l'obiettivo, i dati del lavoro: la casella di bosco o
+## il cantiere e quanti tick di lavoro restano da fare sul posto.
+func _begin_work(id: int, action: int, plan: Dictionary) -> void:
+	if plan.is_empty():
+		return
+	population.wood_cell[id] = int(plan.get("cell", -1))
+	population.job_site[id] = int(plan.get("site", -1))
+	if action == LifePopulation.ACTION_CHOP:
+		population.work_left[id] = _chop_ticks
+	elif action == LifePopulation.ACTION_BUILD:
+		population.work_left[id] = _build_ticks
+
+## Casella di bosco da tagliare per questa persona, ricordata per la giornata e
+## messa in comune per blocco di caselle (come la pianta del cibo): una ricerca
+## sola al giorno, e sempre la stessa per chi parte dallo stesso blocco.
+@warning_ignore("integer_division")
+func _wood_spot(x: int, y: int, tick_now: int) -> int:
+	if _nature == null:
+		return -1
+	var day: int = _day_of(tick_now)
+	if _wood_cache_day != day:
+		_wood_cache.clear()
+		_wood_cache_day = day
+	var component: int = _component_at(x, y)
+	var key: Vector2i = Vector2i((y / _food_block) * _map_size + (x / _food_block), component)
+	if _wood_cache.has(key):
+		var shared: int = int(_wood_cache[key])
+		if _wood_cell_usable(shared):
+			return shared
+	var anchor: Vector2i = _block_anchor(x, y, component)
+	var cell: int = _search_wood_from(anchor.x, anchor.y, component)
+	_wood_cache[key] = cell
+	return cell
+
+## Vero se la casella di bosco ha legna e si può raggiungere a piedi (una casa
+## costruita sopra un bosco lo nasconde, e lì non si taglia più).
+func _wood_cell_usable(cell: int) -> bool:
+	if _nature == null or cell < 0 or cell >= _nature.wood_count():
+		return false
+	if int(_nature.wood_amount[cell]) <= 0:
+		return false
+	var position: Vector2i = _nature.wood_position(cell)
+	return _walkable(position.x, position.y)
+
+## La casella di bosco con legna più vicina sulla stessa isola di terra: si parte
+## dalla ricerca della natura e, se la casella trovata è oltre un braccio d'acqua
+## o dentro un'area da evitare, si ripete con un raggio più corto.
+func _search_wood_from(x: int, y: int, component: int) -> int:
+	if _nature == null:
+		return -1
+	var radius: int = mini(_wood_search_near, _wood_search_far)
+	var searched_far: bool = false
+	while radius >= 0:
+		var cell: int = _nature.find_nearest_wood(x, y, radius)
+		if cell >= 0:
+			var position: Vector2i = _nature.wood_position(cell)
+			if _wood_cell_usable(cell) and _component_at(position.x, position.y) == component \
+					and not _inside_active_area(position.x, position.y):
+				return cell
+			radius = absi(position.x - x) + absi(position.y - y) - 1
+			continue
+		if searched_far or radius >= _wood_search_far:
+			return -1
+		searched_far = true
+		radius = _wood_search_far
+	return -1
 
 ## Pianta di cibo ricordata dalla persona per la giornata: una ricerca sola al
 ## giorno invece di una a ogni decisione. Una pianta svuotata si cerca di nuovo.
@@ -1242,6 +1667,7 @@ func _clear_goal(id: int) -> void:
 	population.target_y[id] = -1
 	population.path[id] = PackedInt32Array()
 	population.path_step[id] = 0
+	population.work_left[id] = 0
 	population.indoors[id] = 0
 
 ## L'acqua non si calpesta, nemmeno le lingue di terra strette (vedi
@@ -1484,13 +1910,20 @@ func _daily_births(world: World, tick_now: int, stream: RandomNumberGenerator) -
 		if stream.randf() < chance:
 			population.pregnancy_due[id] = tick_now + _pregnancy_ticks
 
-## Cantieri: ogni giorno un giorno di lavoro in meno; a zero nasce la casa (con
-## il tipo, la direzione e la porta già scelti al cantiere) e la coppia che
-## aspettava ci si trasferisce. La strada dalla porta alla piazza si traccia qui.
+## Cantieri: il cantiere avanza di un giorno di lavoro solo se la legna che gli
+## serve è arrivata e qualcuno ci ha lavorato oggi (`build_work` conta i tick di
+## lavoro del giorno). A zero nasce la casa (con il tipo, la direzione e la porta
+## già scelti al cantiere) e la coppia che aspettava ci si trasferisce. La strada
+## dalla porta alla piazza si traccia qui.
 func _daily_construction(world: World, tick_now: int) -> void:
 	var index: int = 0
 	while index < village.build_count():
-		village.build_days_left[index] = maxi(0, int(village.build_days_left[index]) - 1)
+		var stocked: bool = village.build_wood_missing(index) <= 0
+		var worked: bool = int(village.build_work[index]) >= _build_work_per_day
+		village.build_work[index] = 0
+		if stocked and worked:
+			village.build_days_left[index] = maxi(0,
+					int(village.build_days_left[index]) - 1)
 		if int(village.build_days_left[index]) > 0:
 			index += 1
 			continue
@@ -1498,19 +1931,24 @@ func _daily_construction(world: World, tick_now: int) -> void:
 		var y: int = int(village.build_y[index])
 		var first: int = int(village.build_partner_a[index])
 		var second: int = int(village.build_partner_b[index])
+		var helper: int = int(village.build_helper[index])
+		var reserved: int = int(village.build_house_index[index])
 		var door: Vector2i = village.build_door(index)
 		var house: int = village.add_house(x, y, village.build_type[index],
 				int(village.build_dir[index]), door.x, door.y)
 		village.remove_build(index)
 		_trace_road(door)
-		for person: int in [first, second]:
-			if population.is_alive(person):
+		for person: int in range(population.count()):
+			if population.alive[person] == 0:
+				continue
+			if int(population.house[person]) == reserved or person == first or person == second:
 				population.house[person] = house
 		world.events.add(tick_now, EVENT_HOUSE_BUILT, first, {
 			"x": x,
 			"y": y,
 			"house": house,
 			"partner": second,
+			"helper": helper,
 		})
 
 ## Coppie: una volta al giorno gli adulti liberi possono unirsi a un coetaneo
@@ -1593,7 +2031,7 @@ func _couple_up(world: World, first: int, second: int, tick_now: int,
 			var door: Vector2i = Vector2i(int(place["door_x"]), int(place["door_y"]))
 			var site: int = village.start_build(spot.x, spot.y, _house_build_days,
 					first, second, str(place["type"]), int(place["direction"]),
-					door.x, door.y)
+					door.x, door.y, _wood_per_house)
 			# Il cantiere prenota subito l'ingombro della casa: nessuno ci passa
 			# sopra mentre i muratori lavorano.
 			_apply_structure(village.build_cells(site), door)
@@ -1689,8 +2127,12 @@ func _birth_chance_now(kids: int, alive_today: int) -> float:
 ## Quanto la scorta di cibo invita a fare figli: 1 con cibo per molti giorni,
 ## `min_food_factor` con la scorta agli sgoccioli.
 func _food_factor_now(alive_today: int) -> float:
+	# Per le nascite conta la scorta «normale», quella della capienza base: il
+	# magazzino più grande serve a passare l'inverno, ma non deve far esplodere
+	# le nascite (era il modo in cui il villaggio moriva di fame dopo il boom).
+	var stock: int = mini(village.stock, _stock_capacity)
 	var needed: float = maxf(1.0, float(alive_today) * _daily_need)
-	var days: float = float(village.stock) / needed
+	var days: float = float(stock) / needed
 	var span: float = maxf(0.001, _birth_food_plenty - _birth_food_scarce)
 	var factor: float = clampf((days - _birth_food_scarce) / span, 0.0, 1.0)
 	return _birth_min_food + (1.0 - _birth_min_food) * factor
@@ -1833,9 +2275,24 @@ func _found_village(world: World, stream: RandomNumberGenerator) -> void:
 			break
 		var spot: Vector2i = Vector2i(int(place["x"]), int(place["y"]))
 		var door: Vector2i = Vector2i(int(place["door_x"]), int(place["door_y"]))
-		var house: int = village.add_house(spot.x, spot.y, str(place["type"]),
-				int(place["direction"]), door.x, door.y)
-		_apply_structure(village.house_cells(house), door)
+		# L'ultima coppia è la più giovane: la sua casa è ancora un cantiere. Così
+		# il villaggio nasce con del lavoro da fare (si vede subito chi costruisce)
+		# e la casa arriva quando la legna e le giornate di lavoro sono finite.
+		var waiting: bool = pair == pairs - 1
+		var house: int = -1
+		var site: int = -1
+		if waiting:
+			site = village.start_build(spot.x, spot.y, _house_build_days, -1, -1,
+					str(place["type"]), int(place["direction"]), door.x, door.y,
+					_wood_per_house, village.house_count())
+			_apply_structure(village.build_cells(site), door)
+			# La coppia aspetta la sua casa: la casa è già «sua» (la prenota il
+			# cantiere) e quando sarà finita prende il suo indice vero.
+			house = village.house_count()
+		else:
+			house = village.add_house(spot.x, spot.y, str(place["type"]),
+					int(place["direction"]), door.x, door.y)
+			_apply_structure(village.house_cells(house), door)
 		var man_years: int = stream.randi_range(adult_min, adult_max)
 		var woman_years: int = stream.randi_range(adult_min, adult_max)
 		var man_birth: int = tick_now - _days_to_ticks(_age_days(stream, man_years))
@@ -1855,6 +2312,10 @@ func _found_village(world: World, stream: RandomNumberGenerator) -> void:
 		population.partner[man] = woman
 		population.partner[woman] = man
 		_couples_formed += 1
+		if site >= 0:
+			# Il cantiere sa chi lo aspetta: quando è finito ci entrano loro.
+			village.build_partner_a[site] = man
+			village.build_partner_b[site] = woman
 		for _child: int in range(children_per_pair):
 			var child_top: int = mini(child_max,
 					mini(man_years, woman_years) - min_parent_age)
@@ -2278,6 +2739,10 @@ func _bind_world(world: World) -> void:
 func _ensure_village() -> void:
 	if _map == null:
 		return
+	# Cantieri di un salvataggio vecchio: la legna che serve la decidono i dati.
+	for index: int in range(village.build_count()):
+		if int(village.build_wood_need[index]) <= 0 and _wood_per_house > 0:
+			village.build_wood_need[index] = _wood_per_house
 	# Prima i tipi e le direzioni (che decidono l'ingombro), poi le porte: una
 	# casa lunga ritrovata non deve coprire la porta di un'altra.
 	var claimed: Dictionary = {}
@@ -2780,8 +3245,27 @@ func _bind_params() -> void:
 	_distance_penalty = float(actions["distance_penalty_per_cell"])
 	_child_age = int(actions["child_age"])
 	_idle_radius = int(actions["idle_radius"])
+	var work: Dictionary = section("work")
+	_work_min_age = int(work["min_age"])
+	_work_max_age = int(work["max_age"])
+	_chop_weight = float(work["chop_weight"])
+	_build_weight = float(work["build_weight"])
+	_build_neighbour_factor = float(work["build_neighbour_factor"])
+	_build_well_scarcity = float(work["build_well_scarcity"])
+	_chop_floor = clampf(float(work["chop_floor"]), 0.0, 1.0)
+	_wood_carry = maxi(1, int(work["wood_carry"]))
+	_chop_per_tick = maxi(1, int(work["chop_per_tick"]))
+	_chop_ticks = maxi(1, int(work["chop_ticks"]))
+	_build_carry = maxi(1, int(work["build_carry"]))
+	_build_ticks = maxi(1, int(work["build_ticks"]))
+	_wood_capacity = maxi(1, int(work["wood_stock_capacity"]))
+	_wood_per_house = maxi(0, int(work["wood_per_house"]))
+	_build_work_per_day = maxi(1, int(work["build_work_per_day"]))
+	_wood_search_near = maxi(0, int(work["search_near_radius"]))
+	_wood_search_far = maxi(_wood_search_near, int(work["search_far_radius"]))
 	var settings: Dictionary = section("village")
 	_stock_capacity = int(settings["stock_capacity"])
+	_stock_capacity_per_house = maxi(0, int(settings.get("stock_capacity_per_house", 0)))
 	_house_min_distance = int(settings["house_min_distance"])
 	_house_max_distance = int(settings["house_max_distance"])
 	_house_build_days = int(settings["house_build_days"])

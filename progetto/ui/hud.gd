@@ -572,7 +572,7 @@ func _refresh() -> void:
 	var minute: int = clock.minute_of_day()
 	var info: Dictionary = runner.life.village_info() if runner.life != null else {}
 	var stats: String = tr("hud_stats") % [int(info.get("population", 0)),
-			int(info.get("stock", 0))]
+			int(info.get("stock", 0)), int(info.get("wood_stock", 0))]
 	_hover_label.text = _hovered_text
 	var mood_short: String = "" if runner.belief == null \
 			else UIText.mood_text(runner.belief.village_mood(), true)

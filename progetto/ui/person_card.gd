@@ -443,8 +443,14 @@ func _update_values(info: Dictionary, female: bool, alive: bool,
 	if _pregnant_label.visible:
 		_pregnant_label.text = tr("card_pregnant") % int(info.get("pregnancy_days_left", 0))
 	_update_bars(info)
-	_action_label.text = tr("card_action") % UIText.action_name(
-			int(info.get("action_id", 0)))
+	var what: String = UIText.action_name(int(info.get("action_id", 0)))
+	var detail_key: String = str(info.get("action_key", ""))
+	if not detail_key.is_empty():
+		what = tr(detail_key)
+		var detail_args: Array = info.get("action_args", [])
+		if not detail_args.is_empty():
+			what = what % detail_args
+	_action_label.text = tr("card_action") % what
 	_update_powers(info, alive)
 	_update_belief(faith, fear, memories)
 	_house_label.text = _house_text(info)

@@ -62,9 +62,29 @@ const HEAP_HALF_WIDTH: float = 8.0
 const HEAP_MIN_HEIGHT: float = 1.5
 const HEAP_MAX_HEIGHT: float = 13.0
 
-## Cantiere: la base di terra battuta (sopra ci va lo sprite della casa non
-## finita).
+## Cantiere: la base di terra battuta (sopra ci vanno le fasi della casa) e le
+## misure della casa che cresce.
 const SITE_INSET: float = 0.18
+## Fasi del cantiere, in quote di lavoro fatto: prima le fondamenta di pietra,
+## poi le pareti che salgono, infine il tetto. Il disegno è a codice (poligoni
+## nelle mesh dei chunk): niente nodo per cantiere, niente immagine nuova.
+const SITE_FOUNDATION_FROM: float = 0.04
+const SITE_WALLS_FROM: float = 0.18
+const SITE_ROOF_FROM: float = 0.72
+## Quante tacche di lavoro si distinguono: il disegno si rifà solo quando il
+## cantiere passa da una tacca all'altra, non a ogni tick.
+const SITE_PROGRESS_STEPS: int = 10
+const SITE_FOUNDATION_COLOR: Color = Color("#9A968C")
+const SITE_FOUNDATION_DARK: Color = Color("#7E7A72")
+const SITE_WALL_HALF: float = 11.0
+const SITE_WALL_EXTRA_HALF: float = 6.0
+const SITE_WALL_HEIGHT: float = 17.0
+const SITE_ROOF_HEIGHT: float = 8.0
+const SITE_PLANK_COLOR: Color = Color("#A9743F")
+const SITE_PLANK_DARK: Color = Color("#8A5B2E")
+const SITE_PLANK_HALF: float = 3.2
+const SITE_PLANK_THICK: float = 1.4
+const SITE_PLANKS_MAX: int = 4
 
 ## Luoghi sacri e maledetti: un cerchio di pietre con, al centro, una piccola
 ## fiamma dorata (sacro) oppure una macchia viola-grigia con pietre scure
@@ -227,10 +247,11 @@ func _signature_of() -> String:
 	parts.append("%d" % (1 if night else 0))
 	parts.append("roads:%d" % int(info.get("roads", 0)))
 	for house: Dictionary in life.houses():
-		parts.append("%d,%d,%d,%s,%d,%d,%d" % [int(house["x"]), int(house["y"]),
+		parts.append("%d,%d,%d,%s,%d,%d,%d,%d" % [int(house["x"]), int(house["y"]),
 				1 if bool(house["building"]) else 0, str(house.get("type", "")),
 				int(house.get("direction", 0)), int(house.get("cells", 1)),
-				int(house.get("door_x", -1))])
+				int(house.get("door_x", -1)),
+				_site_step(float(house.get("progress", 1.0)))])
 	if belief != null:
 		for place: Dictionary in belief.places():
 			parts.append("place:%d:%s:%d:%d" % [int(place["id"]), str(place["kind"]),
@@ -460,11 +481,20 @@ func _append_houses(per_chunk: Dictionary, cells: Dictionary) -> void:
 		var ground: Variant = _footprint_ground(x, y, footprint, direction)
 		if ground == null:
 			continue
-		var building: bool = bool(house["building"])
-		if building:
+		if bool(house["building"]):
 			_append_build_site(per_chunk, x, y, footprint, direction)
-		var sheet: Dictionary = _site_sheet if building \
-				else _house_sheet_named(str(house.get("type", "")))
+			var progress: float = float(house.get("progress", 0.0))
+			if progress < SITE_WALLS_FROM:
+				# Le fondamenta le disegna il foglio del cantiere; appena le pareti
+				# cominciano a salire il cantiere cresce a codice.
+				var site_sheet: Dictionary = _site_sheet
+				if not site_sheet.is_empty():
+					_add_house_sprite(cells, map.chunk_of(x, y), x, y, ground, site_sheet,
+							int(house.get("direction", 0)))
+			_append_build_stage(per_chunk, map.chunk_of(x, y), ground, footprint,
+					progress, int(house.get("wood", 0)))
+			continue
+		var sheet: Dictionary = _house_sheet_named(str(house.get("type", "")))
 		if sheet.is_empty():
 			continue
 		_add_house_sprite(cells, map.chunk_of(x, y), x, y, ground, sheet, direction)
@@ -585,6 +615,89 @@ func _read_house_sheet(nome: String) -> Dictionary:
 		"dirs": (cells as Array).size(),
 		"cells": cells,
 	}
+
+## La tacca di lavoro di un cantiere: il disegno si rifà solo quando cambia.
+static func _site_step(progress: float) -> int:
+	return roundi(clampf(progress, 0.0, 1.0) * float(SITE_PROGRESS_STEPS))
+
+## Cantiere: la casa che cresce. Prima le fondamenta di pietra e la legna
+## portata dai muratori, poi le pareti che salgono con il lavoro fatto, infine il
+## tetto (a quel punto la casa è quasi pronta e lo sprite arriva il giorno dopo).
+func _append_build_stage(per_chunk: Dictionary, chunk: int, base: Vector2, cells: int,
+		progress: float, wood: int) -> void:
+	var work: float = clampf(progress, 0.0, 1.0)
+	var half: float = SITE_WALL_HALF + SITE_WALL_EXTRA_HALF * float(maxi(1, cells) - 1)
+	if work >= SITE_FOUNDATION_FROM:
+		_append_foundation(per_chunk, chunk, base, half)
+	_append_planks(per_chunk, chunk, base, half, wood)
+	if work < SITE_WALLS_FROM:
+		return
+	var rise: float = clampf((work - SITE_WALLS_FROM) / (1.0 - SITE_WALLS_FROM), 0.0, 1.0)
+	var height: float = SITE_WALL_HEIGHT * (0.25 + 0.75 * rise)
+	var dy: float = half * 0.5
+	var arrays: Array = _arrays_for(per_chunk, chunk)
+	var left: PackedVector2Array = PackedVector2Array([
+		base,
+		base + Vector2(-half, -dy),
+		base + Vector2(-half, -dy - height),
+		base + Vector2(0.0, -height),
+	])
+	var right: PackedVector2Array = PackedVector2Array([
+		base,
+		base + Vector2(0.0, -height),
+		base + Vector2(half, -dy - height),
+		base + Vector2(half, -dy),
+	])
+	MeshPainter.push_polygon(arrays[0], arrays[1], left, WAREHOUSE_WALL)
+	MeshPainter.push_polygon(arrays[0], arrays[1], right, WAREHOUSE_WALL_DARK)
+	if work < SITE_ROOF_FROM:
+		return
+	var roof: float = SITE_ROOF_HEIGHT * clampf((work - SITE_ROOF_FROM)
+			/ (1.0 - SITE_ROOF_FROM), 0.0, 1.0)
+	MeshPainter.push_triangle(arrays[0], arrays[1],
+			base + Vector2(-half, -dy - height),
+			base + Vector2(0.0, -height - roof),
+			base + Vector2(0.0, -height), WAREHOUSE_ROOF_LIGHT)
+	MeshPainter.push_triangle(arrays[0], arrays[1],
+			base + Vector2(0.0, -height - roof),
+			base + Vector2(half, -dy - height),
+			base + Vector2(0.0, -height), WAREHOUSE_ROOF_DARK)
+
+## Fondamenta: una lastra di pietra chiara dentro l'ingombro del cantiere.
+func _append_foundation(per_chunk: Dictionary, chunk: int, base: Vector2,
+		half: float) -> void:
+	var arrays: Array = _arrays_for(per_chunk, chunk)
+	var low: Vector2 = base + Vector2(-half, -half * 0.5)
+	MeshPainter.push_polygon(arrays[0], arrays[1], PackedVector2Array([
+		low,
+		low + Vector2(half * 2.0, 0.0),
+		low + Vector2(half * 2.0, half),
+		low + Vector2(0.0, half),
+	]), SITE_FOUNDATION_COLOR)
+	MeshPainter.push_polygon(arrays[0], arrays[1], PackedVector2Array([
+		low + Vector2(half * 0.5, half * 0.25),
+		low + Vector2(half * 1.5, half * 0.25),
+		low + Vector2(half * 1.5, half * 0.75),
+		low + Vector2(half * 0.5, half * 0.75),
+	]), SITE_FOUNDATION_DARK)
+
+## La legna portata sul cantiere: qualche asse accatastata davanti alla casa,
+## tante quante ne sono arrivate.
+func _append_planks(per_chunk: Dictionary, chunk: int, base: Vector2, half: float,
+		wood: int) -> void:
+	if wood <= 0:
+		return
+	var arrays: Array = _arrays_for(per_chunk, chunk)
+	var count: int = clampi(wood, 1, SITE_PLANKS_MAX)
+	var foot: Vector2 = base + Vector2(-half - SITE_PLANK_HALF, 0.0)
+	for index: int in range(count):
+		var lift: Vector2 = Vector2(0.0, -SITE_PLANK_THICK * float(index) * 0.9)
+		MeshPainter.push_polygon(arrays[0], arrays[1], PackedVector2Array([
+			foot + lift + Vector2(-SITE_PLANK_HALF, 0.0),
+			foot + lift + Vector2(SITE_PLANK_HALF, 0.0),
+			foot + lift + Vector2(SITE_PLANK_HALF, -SITE_PLANK_THICK),
+			foot + lift + Vector2(-SITE_PLANK_HALF, -SITE_PLANK_THICK),
+		]), SITE_PLANK_COLOR if index % 2 == 0 else SITE_PLANK_DARK)
 
 ## Cantiere: la terra battuta di tutte le caselle prenotate, sotto la casa non
 ## finita.

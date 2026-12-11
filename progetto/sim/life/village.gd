@@ -30,6 +30,9 @@ var warehouse: Vector2i = Vector2i(-1, -1)
 var warehouse_door: Vector2i = Vector2i(-1, -1)
 ## Cibo nel magazzino (0..capacità).
 var stock: int = 0
+## Legna nel magazzino (0..capacità): la portano i taglialegna, la prendono i
+## muratori per i cantieri.
+var wood_stock: int = 0
 
 ## Case finite: una voce per casa. La casella è quella d'origine dell'ingombro;
 ## `house_cells` dice quante caselle occupa (1 o 2) e `house_dir` da che lato
@@ -42,7 +45,9 @@ var house_door_x: PackedInt32Array = PackedInt32Array()
 var house_door_y: PackedInt32Array = PackedInt32Array()
 
 ## Cantieri aperti: posizione, giorni che mancano e la coppia che aspetta. Il
-## cantiere prenota già l'ingombro della casa che diventerà.
+## cantiere prenota già l'ingombro della casa che diventerà. `build_wood_need` è
+## la legna che serve alla casa e `build_wood` quella già portata sul cantiere;
+## `build_work` conta i tick di lavoro del giorno (si azzera a ogni giornata).
 var build_x: PackedInt32Array = PackedInt32Array()
 var build_y: PackedInt32Array = PackedInt32Array()
 var build_days_left: PackedInt32Array = PackedInt32Array()
@@ -52,6 +57,15 @@ var build_type: PackedStringArray = PackedStringArray()
 var build_dir: PackedByteArray = PackedByteArray()
 var build_door_x: PackedInt32Array = PackedInt32Array()
 var build_door_y: PackedInt32Array = PackedInt32Array()
+var build_wood_need: PackedInt32Array = PackedInt32Array()
+var build_wood: PackedInt32Array = PackedInt32Array()
+var build_work: PackedInt32Array = PackedInt32Array()
+## Il vicino (non della coppia) che ha dato una mano: va nella cronaca.
+var build_helper: PackedInt32Array = PackedInt32Array()
+## Indice di casa già prenotato da chi aspetta il cantiere (-1 = nessuno): è la
+## casa che la famiglia avrà quando i lavori finiscono, così chi aspetta sa già
+## dove andrà ad abitare.
+var build_house_index: PackedInt32Array = PackedInt32Array()
 
 ## Caselle strada (terra battuta) che collegano le porte alla piazza.
 var road_x: PackedInt32Array = PackedInt32Array()
@@ -110,9 +124,11 @@ func add_house(x: int, y: int, type_name: String, direction: int,
 	return index
 
 ## Apre un cantiere per la coppia (a, b) che costruirà una casa di quel tipo e
-## restituisce il suo indice.
+## restituisce il suo indice. `wood_need` è la legna che la casa richiede e
+## `house_index` la casa già prenotata da chi aspetta (-1 = nessuna).
 func start_build(x: int, y: int, days: int, a: int, b: int, type_name: String,
-		direction: int, door_x: int, door_y: int) -> int:
+		direction: int, door_x: int, door_y: int, wood_need: int = 0,
+		house_index: int = -1) -> int:
 	var index: int = build_x.size()
 	build_x.append(x)
 	build_y.append(y)
@@ -123,10 +139,37 @@ func start_build(x: int, y: int, days: int, a: int, b: int, type_name: String,
 	build_dir.append(direction)
 	build_door_x.append(door_x)
 	build_door_y.append(door_y)
+	build_wood_need.append(maxi(0, wood_need))
+	build_wood.append(0)
+	build_work.append(0)
+	build_helper.append(-1)
+	build_house_index.append(house_index)
 	return index
 
 func build_count() -> int:
 	return build_x.size()
+
+## Legna che manca ancora al cantiere `index` (0 = tutta consegnata).
+func build_wood_missing(index: int) -> int:
+	if index < 0 or index >= build_count():
+		return 0
+	return maxi(0, int(build_wood_need[index]) - int(build_wood[index]))
+
+## Quanto è cresciuta la casa del cantiere `index`, da 0 (solo fondamenta) a 1
+## (pronta): metà legna consegnata, metà giornate di lavoro fatte. Serve al
+## disegno del cantiere che cresce.
+func build_progress(index: int, total_days: int) -> float:
+	if index < 0 or index >= build_count():
+		return 0.0
+	var wood_part: float = 1.0
+	if int(build_wood_need[index]) > 0:
+		wood_part = clampf(float(build_wood[index]) / float(build_wood_need[index]),
+				0.0, 1.0)
+	var days_part: float = 1.0
+	if total_days > 0:
+		days_part = clampf(1.0 - float(build_days_left[index]) / float(total_days),
+				0.0, 1.0)
+	return clampf(0.5 * wood_part + 0.5 * days_part, 0.0, 1.0)
 
 ## Casella della porta del cantiere `index`; (-1, -1) se l'indice non esiste.
 func build_door(index: int) -> Vector2i:
@@ -158,6 +201,11 @@ func remove_build(index: int) -> void:
 		build_dir[index] = build_dir[last]
 		build_door_x[index] = build_door_x[last]
 		build_door_y[index] = build_door_y[last]
+		build_wood_need[index] = build_wood_need[last]
+		build_wood[index] = build_wood[last]
+		build_work[index] = build_work[last]
+		build_helper[index] = build_helper[last]
+		build_house_index[index] = build_house_index[last]
 	build_x.resize(last)
 	build_y.resize(last)
 	build_days_left.resize(last)
@@ -167,6 +215,11 @@ func remove_build(index: int) -> void:
 	build_dir.resize(last)
 	build_door_x.resize(last)
 	build_door_y.resize(last)
+	build_wood_need.resize(last)
+	build_wood.resize(last)
+	build_work.resize(last)
+	build_helper.resize(last)
+	build_house_index.resize(last)
 
 # --- strade ------------------------------------------------------------------
 
@@ -259,6 +312,7 @@ func to_dict() -> Dictionary:
 		"warehouse_door_x": warehouse_door.x,
 		"warehouse_door_y": warehouse_door.y,
 		"stock": stock,
+		"wood_stock": wood_stock,
 		"house_x": house_x.duplicate(),
 		"house_y": house_y.duplicate(),
 		"house_type": house_type.duplicate(),
@@ -274,6 +328,11 @@ func to_dict() -> Dictionary:
 		"build_dir": build_dir.duplicate(),
 		"build_door_x": build_door_x.duplicate(),
 		"build_door_y": build_door_y.duplicate(),
+		"build_wood_need": build_wood_need.duplicate(),
+		"build_wood": build_wood.duplicate(),
+		"build_work": build_work.duplicate(),
+		"build_helper": build_helper.duplicate(),
+		"build_house_index": build_house_index.duplicate(),
 		"road_x": road_x.duplicate(),
 		"road_y": road_y.duplicate(),
 	}
@@ -287,6 +346,7 @@ func from_dict(d: Dictionary) -> void:
 	warehouse_door = Vector2i(int(d.get("warehouse_door_x", -1)),
 			int(d.get("warehouse_door_y", -1)))
 	stock = int(d.get("stock", 0))
+	wood_stock = int(d.get("wood_stock", 0))
 	house_x = LifePopulation._int_table(d.get("house_x", null))
 	house_y = LifePopulation._int_table(d.get("house_y", null))
 	house_type = LifePopulation._string_table(d.get("house_type", null), house_x.size())
@@ -302,5 +362,13 @@ func from_dict(d: Dictionary) -> void:
 	build_dir = LifePopulation._fit_byte_table(d.get("build_dir", null), build_x.size(), DIR_EAST)
 	build_door_x = LifePopulation._fit_int_table(d.get("build_door_x", null), build_x.size(), -1)
 	build_door_y = LifePopulation._fit_int_table(d.get("build_door_y", null), build_x.size(), -1)
+	build_wood_need = LifePopulation._fit_int_table(d.get("build_wood_need", null),
+			build_x.size(), 0)
+	build_house_index = LifePopulation._fit_int_table(d.get("build_house_index", null),
+			build_x.size(), -1)
+	build_wood = LifePopulation._fit_int_table(d.get("build_wood", null), build_x.size(), 0)
+	build_work = LifePopulation._fit_int_table(d.get("build_work", null), build_x.size(), 0)
+	build_helper = LifePopulation._fit_int_table(d.get("build_helper", null),
+			build_x.size(), -1)
 	road_x = LifePopulation._int_table(d.get("road_x", null))
 	road_y = LifePopulation._fit_int_table(d.get("road_y", null), road_x.size(), 0)
