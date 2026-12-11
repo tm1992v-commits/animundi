@@ -44,11 +44,24 @@
   evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
-- **RIPARTIRE DA QUI (11/12 pomeriggio):** compito **7b** pronto da lanciare con DeepSeek Flash:
-  `compiti/compito_07b_case_kenney_nel_gioco.md` (pareti più chiare, case Kenney nel gioco vero a scala 0,6, foto).
-  Carmelo deve solo dire «vai col 7b». Lancio: `98_STRUMENTI/deepseek/agente_animundi.py nuovo compito07b_case
-  --compito ../../03_VIDEOGIOCHI_E_APP/God_Simulator/compiti/compito_07b_case_kenney_nel_gioco.md --passi 110`
-  (l'agente ora può scrivere anche in `strumenti/`).
+- **RIPARTIRE DA QUI (11/12 sera):** 7b (case Kenney nel gioco) e 7c (case solide, porte, strade, riequilibrio)
+  fatti e su GitHub (08a3626). Banco 60 anni dopo il 7c: semi 12345/777/2026 → 64/57/67 vivi, 0 morti di fame,
+  29/27/29 case, ~5100-5600 ms/anno; cibo a 12 giorni ≥1600 (test). **259/259 test.**
+- **Turni con la sessione «Continuiamo»** (mai due DeepSeek insieme): 7c ✔ → **S1a (loro, carattere)** → 7d → **7e
+  dopo S1a** (entrambi toccano `bench/run_life_sim.gd`) → 8a. Avvisarsi prima di ogni lancio DeepSeek.
+- **Compiti pronti (Opus):** `compito_07d_movimento_fluido.md` (scorrimento fra caselle, `render/smooth_motion.gd`),
+  `compito_07e_lavori_visibili.md` (tagliare legna, portarla, costruire con pose visibili),
+  `compito_08a_suoni_interfaccia.md` (suoni Kenney sui pulsanti, muto salvato).
+- **Prova da fare (Opus, fuori dal gioco):** terreno procedurale contro caselle Kenney (Platformer, Nature, Hexagon
+  kit), foto affiancate 1280×720 e 480×320 → Carmelo decide (tende verso gli sprite pronti).
+- **Regole nuove (Carmelo 11/12, in CLAUDE.md):** caselle solide per le strutture con porta, strade; movimento
+  fluido nel disegno; lavori visibili. `data/life.json`: `road_weight` = `ground_weight` = 1.0 (1.6/1.0 costava +22 %).
+- **Difetti grafici aperti:** sugli sprite delle case la faccia illuminata è a destra mentre il terreno è illuminato
+  da sinistra (asse specchiato nel render Blender); le finestre accese di notte sono sparite col 7b (ora tinta calda).
+- **Download Kenney (nuova procedura):** curl verso kenney.nl è bloccato: si usa il browser integrato (pagina
+  asset → Download → «Continue without donating»), poi **Carmelo clicca Salva** nella finestra di sistema; i file
+  arrivano in `~/Scaricati`. Controllare lì prima di riscaricare. Già presi (CC0, in COPYRIGHT.md): 4 pacchetti audio
+  in `strumenti/audio/sorgenti/kenney/`, 16 kit 3D in `strumenti/fabbrica_sprite/sorgenti/kenney/`.
 - **Grafica (decisioni di Carmelo 11/12):** case Kenney (Fantasy Town Kit) a **scala 0,6**; alberi: restano i nostri;
   persone Kenney: da decidere dopo una foto più grande/chiara. Materiale pronto con licenza commerciale prima di
   disegnare cose nostre; chi vuole migliora la grafica (rifà i modelli in `sorgenti/` o cambia `stile_animundi.py`).
@@ -57,7 +70,6 @@
   `docs/prototipi/kenney_*`. Pecora identica (md5), 245/245 test. GitHub fino a e5e0ae8.
 - **Pacchetti scaricati (CC0, in COPYRIGHT.md):** Fantasy Town Kit, Nature Kit, Mini Characters in
   `strumenti/fabbrica_sprite/sorgenti/kenney/` (zip su GitHub, cartelle estratte ignorate da git: si rifanno con unzip).
-  Download: il browser integrato dà il link firmato (`read_network_requests` su `kenney.nl/download/`), poi curl.
 - **Da fare dopo:** suoni e musica (Kenney Audio, Freesound solo CC0, OpenGameArt controllato uno per uno);
   `CONTRIBUTING.md` IT/EN (regola: solo licenze che permettono l'uso commerciale, riga in `COPYRIGHT.md`); issue facili;
   GIF nel README. Conversione a C#/Unity: non ora (Carmelo 11/12).
