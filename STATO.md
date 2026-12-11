@@ -36,4 +36,15 @@
 - Da approvare da Carmelo: `ANALISI_AI.md`, `ANALISI_GRAFICA.md` §9 (estendere gli sprite?), idee in `IDEE_MECCANICHE.md`.
 - Non verificato: tocco su un vero touchscreen, Raspberry Pi, salvataggio della lingua dopo il riavvio.
 - Quando c'è il menu: voce «Codice sorgente» (AGPL, sezione 13).
+- Prossimi lavori possibili (in ordine): O1c (2-3 scatti per stagione a 1000x), estendere gli sprite se Carmelo
+  approva (prima: profondità rispetto agli alberi, stile più piatto, animazioni mangiare/dormire; riprovare il
+  pacchetto «Ultimate» col cervo, Google Drive di Quaternius era bloccato per troppi download), animali nella
+  simulazione, più poteri, voce «Codice sorgente».
+- Lezioni della notte 11/12 (per Opus):
+  - DeepSeek esaurisce spesso i passi senza rapporto con compiti grandi: dividere in parti, «codice entro il
+    passo 20-25, rapporto entro il passo 100-110»; verificare sempre da sé (test, foto, misure).
+  - Mentre DeepSeek modifica il gioco le prove di Opus si rompono: usare una `git worktree` temporanea del
+    commit stabile in scratchpad e toglierla dopo.
+  - Godot 4.7 Compatibility: nelle MultiMesh 2D le `varying` vertex→fragment arrivano sbagliate; calcolare l'UV in vertex().
+  - Misura degli scatti: `godot --path progetto -s ../strumenti/misura_scatti_1000x.gd` (apre una finestra).
 - Da sapere: un Godot di prova appeso (PID 6659, dal 10/12 23:57) non è stato chiuso: chiuderlo con ok.
