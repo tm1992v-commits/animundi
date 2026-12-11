@@ -34,4 +34,4 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
   (decisione di Carmelo 11/12: niente disco esterno). A fine di ogni compito verificato: commit + push, senza chiedere,
   dopo i controlli di `prima-di-pubblicare` (dati personali, segreti, licenze). Mai `deepseek_log/`. Prima del commit
   controllare che `progetto/project.godot` non sia stato riscritto dall'editor (`git diff`).
-- **Piattaforme (Carmelo 11/12):** prima il PC; progettare pensando al Raspberry; in futuro Unity e Google/YouTube Playables (versione web). Niente estensioni compilate in `sim/`: solo GDScript portabile e leggero; estensioni solo per un bisogno concreto e dopo una prova.
+- **Piattaforme (Carmelo 11/12):** prima il PC; progettare pensando al Raspberry; in futuro Unity Spark e Google Playground (giochi web; Spark in beta chiusa, vendita forse non ammessa: da verificare). Niente estensioni compilate in `sim/`: solo GDScript portabile e leggero; estensioni solo per un bisogno concreto e dopo una prova.
