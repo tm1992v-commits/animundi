@@ -411,13 +411,18 @@ func test_camera_fits_the_island() -> void:
 	assert_true(camera.zoom.x <= CameraController.MAX_ZOOM, "zoom non sopra il massimo")
 	assert_true(small.size.x * camera.zoom.x <= viewport.x, "l'isola ci sta in larghezza")
 	assert_true(small.size.y * camera.zoom.y <= viewport.y, "l'isola ci sta in altezza")
-	# La mappa vera (128 caselle) è più larga di 1280 pixel anche allo zoom
-	# minimo: la camera usa il minimo consentito e resta al centro.
+	# La mappa vera (128 caselle) è larga 6144 pixel di mondo: con lo zoom
+	# minimo (0.0625, abbassato per stare a 480×320) ora entra tutta anche a
+	# 1280×720, quindi la camera usa lo zoom che serve davvero e resta al centro.
 	var full: Rect2 = Iso.map_screen_rect(128, MAX_HEIGHT)
 	camera.fit_to_rect(full, viewport)
 	assert_eq(camera.position, full.get_center(), "al centro anche con la mappa vera")
-	assert_eq(camera.zoom.x, CameraController.MIN_ZOOM,
-			"mappa più larga della finestra: si usa lo zoom minimo")
+	assert_true(full.size.x * camera.zoom.x <= viewport.x,
+			"con lo zoom minimo attuale la mappa vera ci sta in larghezza")
+	assert_true(full.size.y * camera.zoom.y <= viewport.y,
+			"con lo zoom minimo attuale la mappa vera ci sta in altezza")
+	assert_true(camera.zoom.x > CameraController.MIN_ZOOM,
+			"a 1280×720 lo zoom minimo non serve: basta quello calcolato")
 	# Con una finestra grande l'isola intera ci sta.
 	var wide: Vector2 = Vector2(8192.0, 4096.0)
 	camera.fit_to_rect(full, wide)

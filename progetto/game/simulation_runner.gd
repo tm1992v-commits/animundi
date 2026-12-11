@@ -20,6 +20,10 @@ const DEFAULT_SEED: int = 12345
 const START_HOUR: int = 8
 ## Velocità ammesse, in tick al secondo reale (0 = pausa).
 const SPEEDS: PackedInt32Array = [0, 1, 10, 100, 1000]
+## Velocità con cui il mondo comincia e riparte premendo «▶»: 1x, mai in pausa.
+const START_SPEED: int = 1
+## Velocità della pausa.
+const SPEED_PAUSED: int = 0
 ## Quanto tempo al massimo si passa a far girare il mondo in un fotogramma.
 const FRAME_BUDGET_USEC: int = 8000
 ## Peso della media mobile della velocità reale (0 = ferma, 1 = salta subito).
@@ -28,7 +32,7 @@ const REAL_SPEED_SMOOTHING: float = 0.2
 ## Seme con cui è costruito il mondo attuale.
 var world_seed: int = DEFAULT_SEED
 ## Velocità scelta: tick al secondo reale.
-var speed: int = 1
+var speed: int = START_SPEED
 ## Limite di lavoro per fotogramma, in microsecondi (i test lo abbassano).
 var frame_budget_usec: int = FRAME_BUDGET_USEC
 ## Il mondo in corso e il suo blocco terreno.

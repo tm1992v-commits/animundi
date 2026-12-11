@@ -4,19 +4,27 @@ extends Node2D
 ## lo disegna (terreno, luce del giorno) e chi lo guarda (camera, pannelli), e
 ## li collega. Non contiene regole: quelle stanno in `sim/`.
 ##
-## Con `--screenshot=FILE.png` (dopo `--`) aspetta qualche fotogramma, salva
+## Con `--screenshot=FILE.png` (dopo `--`) aspetta qualche fotogrammi, salva
 ## l'immagine della finestra e chiude: è la modalità foto del direttore. Con
-## `--hour=H` e `--season=S` sceglie l'ora e la stagione di partenza, sempre e
-## solo in modalità foto.
+## `--size=LxA` (per esempio `--size=480x320`) imposta la misura della finestra
+## prima della foto, con `--hour=H` e `--season=S` sceglie l'ora e la stagione di
+## partenza (sempre e solo in modalità foto). In modalità foto il mondo resta in
+## pausa, così due foto dello stesso mondo sono identiche.
+##
+## Tocco e clic: la camera segnala il punto toccato e qui si traduce in casella
+## (sola lettura della mappa) per il pannello dell'interfaccia.
 
 const SKY_COLOR: Color = Color("#182242")   # 24, 34, 66 come l'esempio
 ## Fotogrammi di attesa prima di salvare la foto: la scena deve essere finita.
 const SCREENSHOT_FRAMES: int = 30
 const ARG_SCREENSHOT: String = "--screenshot="
+const ARG_SIZE: String = "--size="
 const ARG_HOUR: String = "--hour="
 const ARG_SEASON: String = "--season="
 const HOURS_PER_DAY: int = 24
 const NO_VALUE: int = -1
+## Fra larghezza e altezza in `--size=480x320`.
+const SIZE_SEPARATOR: String = "x"
 
 var runner: SimulationRunner = null
 var renderer: TerrainRenderer = null
@@ -28,10 +36,17 @@ var _screenshot_path: String = ""
 var _screenshot_frames: int = 0
 var _start_hour: int = NO_VALUE
 var _start_season: int = NO_VALUE
+## Misura di finestra chiesta con `--size`; (0, 0) = quella del progetto.
+var _window_size: Vector2i = Vector2i.ZERO
+## Vero se ha senso l'anteprima della casella sotto il mouse: su uno schermo a
+## dita il puntatore non esiste e l'anteprima sporcherebbe solo la mappa.
+var _mouse_preview: bool = false
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(SKY_COLOR)
 	_read_arguments()
+	_apply_window_size()
+	_mouse_preview = not DisplayServer.is_touchscreen_available()
 	runner = SimulationRunner.new()
 	add_child(runner)
 	_apply_photo_time()
@@ -43,34 +58,51 @@ func _ready() -> void:
 	day_night.clock = runner.world.clock
 	day_night.color = DayNight.color_for_minute(runner.world.clock.minute_of_day())
 	add_child(day_night)
+	# La camera prima dell'interfaccia: gli eventi non gestiti arrivano ai nodi
+	# in ordine inverso, così i pannelli possono fermare i tocchi prima che
+	# spostino la mappa.
 	camera = CameraController.new()
 	add_child(camera)
-	camera.fit_to_viewport(renderer.world_bounds())
+	camera.tapped.connect(_on_tapped)
+	_fit_camera()
 	hud = HUD.new()
 	add_child(hud)
 	hud.setup(runner)
 	runner.world_replaced.connect(_on_world_replaced)
 
 func _process(_delta: float) -> void:
-	_update_hovered_cell()
+	if _mouse_preview:
+		_update_hovered_cell()
 	if _screenshot_path.is_empty():
 		return
 	_screenshot_frames += 1
 	if _screenshot_frames >= SCREENSHOT_FRAMES:
 		_save_screenshot()
 
-## Casella sotto il mouse, letta (mai scritta) dalla mappa del terreno.
+## Anteprima della casella sotto il mouse, letta (mai scritta) dalla mappa.
 func _update_hovered_cell() -> void:
 	if hud == null or runner == null or runner.terrain == null or runner.terrain.map == null:
 		return
-	var map: TerrainMap = runner.terrain.map
-	var point: Vector2 = renderer.to_local(get_global_mouse_position())
-	var cell: Vector2i = Iso.screen_to_tile(point, Callable(self, "_height_at"),
-			runner.terrain.max_height())
-	if map.in_bounds(cell.x, cell.y):
-		hud.set_hovered_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
-	else:
+	var cell: Vector2i = _cell_at_screen(get_viewport().get_mouse_position())
+	if cell.x < 0:
 		hud.set_hovered_cell(Vector2i(-1, -1), -1, 0)
+		return
+	var map: TerrainMap = runner.terrain.map
+	hud.set_hovered_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
+
+## Casella sotto un punto dello schermo (tocco o mouse); (-1, -1) se è fuori
+## dalla mappa. Solo lettura.
+func _cell_at_screen(screen_point: Vector2) -> Vector2i:
+	if runner == null or runner.terrain == null or runner.terrain.map == null:
+		return Vector2i(-1, -1)
+	var world: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * screen_point
+	var local: Vector2 = renderer.to_local(world)
+	var map: TerrainMap = runner.terrain.map
+	var cell: Vector2i = Iso.screen_to_tile(local, Callable(self, "_height_at"),
+			runner.terrain.max_height())
+	if not map.in_bounds(cell.x, cell.y):
+		return Vector2i(-1, -1)
+	return cell
 
 ## Altezza della casella, usata dalla proiezione inversa (solo lettura).
 func _height_at(x: int, y: int) -> int:
@@ -78,14 +110,50 @@ func _height_at(x: int, y: int) -> int:
 		return NO_VALUE
 	return runner.terrain.map.get_height(x, y)
 
-## Mondo nuovo: si rifanno le mesh, la luce e l'inquadratura.
+## Tocco o clic sulla mappa: apre il pannello della casella, o lo chiude se il
+## dito è finito fuori dalla terra.
+func _on_tapped(screen_point: Vector2) -> void:
+	if hud == null:
+		return
+	var cell: Vector2i = _cell_at_screen(screen_point)
+	if cell.x < 0:
+		hud.hide_cell()
+		return
+	var map: TerrainMap = runner.terrain.map
+	hud.show_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
+
+## Mondo nuovo: si rifanno le mesh, la luce e l'inquadratura; la casella scelta
+## non esiste più.
 func _on_world_replaced() -> void:
 	if renderer == null or camera == null:
 		return
 	renderer.clock = runner.world.clock
 	renderer.setup(runner.terrain)
 	day_night.clock = runner.world.clock
-	camera.fit_to_viewport(renderer.world_bounds())
+	if hud != null:
+		hud.hide_cell()
+	_fit_camera()
+
+## Inquadra tutta la terraferma con un margine, a qualunque misura di finestra.
+func _fit_camera() -> void:
+	if camera == null or runner == null or runner.terrain == null or runner.terrain.map == null:
+		return
+	var rect: Rect2 = CameraController.island_rect(runner.terrain.map, runner.terrain.max_height())
+	camera.fit_to_rect(rect, _framed_view_size())
+
+## Pixel di schermo da inquadrare: la misura chiesta con `--size` se c'è,
+## altrimenti quella vera della finestra.
+func _framed_view_size() -> Vector2:
+	if _window_size.x > 0 and _window_size.y > 0:
+		return Vector2(_window_size)
+	return get_viewport_rect().size
+
+## Misura di finestra chiesta con `--size=LxA`: si applica prima di costruire la
+## scena, così camera e pannelli nascono già giusti.
+func _apply_window_size() -> void:
+	if _window_size.x <= 0 or _window_size.y <= 0:
+		return
+	get_window().size = _window_size
 
 func _save_screenshot() -> void:
 	if _screenshot_path.is_empty():
@@ -101,15 +169,29 @@ func _save_screenshot() -> void:
 					% [_screenshot_path, saved])
 	get_tree().quit()
 
-## Legge gli argomenti dopo `--`: modalità foto, ora e stagione.
+## Legge gli argomenti dopo `--`: modalità foto, misura, ora e stagione.
 func _read_arguments() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with(ARG_SCREENSHOT):
 			_screenshot_path = argument.trim_prefix(ARG_SCREENSHOT)
+		elif argument.begins_with(ARG_SIZE):
+			_window_size = _size_from(argument.trim_prefix(ARG_SIZE))
 		elif argument.begins_with(ARG_HOUR):
 			_start_hour = clampi(int(argument.trim_prefix(ARG_HOUR)), 0, HOURS_PER_DAY - 1)
 		elif argument.begins_with(ARG_SEASON):
 			_start_season = _season_from(argument.trim_prefix(ARG_SEASON))
+
+## Misura di finestra da un testo «LxA» (per esempio «480x320»); (0, 0) se non si
+## capisce.
+func _size_from(text: String) -> Vector2i:
+	var parts: PackedStringArray = text.strip_edges().to_lower().split(SIZE_SEPARATOR)
+	if parts.size() != 2:
+		return Vector2i.ZERO
+	var width: int = int(parts[0]) if parts[0].strip_edges().is_valid_int() else 0
+	var height: int = int(parts[1]) if parts[1].strip_edges().is_valid_int() else 0
+	if width <= 0 or height <= 0:
+		return Vector2i.ZERO
+	return Vector2i(width, height)
 
 ## Stagione da un numero (0-3) o dal nome italiano; NO_VALUE se non si capisce.
 func _season_from(text: String) -> int:
@@ -121,11 +203,13 @@ func _season_from(text: String) -> int:
 			return index
 	return NO_VALUE
 
-## Sposta l'orologio all'ora e stagione richieste: solo in modalità foto e solo
-## prima di disegnare, così la foto mostra subito il momento giusto.
+## Sposta l'orologio all'ora e stagione richieste e ferma il mondo: solo in
+## modalità foto, così la foto mostra subito il momento giusto e sempre lo
+## stesso stato (la velocità è sempre «Pausa»).
 func _apply_photo_time() -> void:
 	if _screenshot_path.is_empty():
 		return
+	runner.set_speed(SimulationRunner.SPEED_PAUSED)
 	var clock: WorldClock = runner.world.clock
 	var season: int = _start_season if _start_season != NO_VALUE else clock.season()
 	var hour: int = _start_hour if _start_hour != NO_VALUE else clock.hour()

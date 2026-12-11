@@ -26,6 +26,18 @@ gdscript/warnings/untyped_declaration=1
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/resizable=true
+; Nessuno stretch: sugli schermi grandi si vede più mondo, l'interfaccia si
+; scala da sola (ui/ui_scale.gd) e i pannelli restano dentro la finestra.
+window/stretch/mode="disabled"
+
+[input_devices]
+
+; Il dito manda anche gli eventi mouse (device = DEVICE_ID_EMULATION), che
+; servono ai pulsanti dell'interfaccia; la camera e la selezione li ignorano,
+; così un dito non sposta la mappa due volte né seleziona due volte.
+pointing/emulate_mouse_from_touch=true
+; Il mouse non deve diventare un tocco: gli eventi mouse restano mouse.
+pointing/emulate_touch_from_mouse=false
 
 [rendering]
 

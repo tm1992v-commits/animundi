@@ -15,8 +15,15 @@
 - 11/12: compito 2 (DeepSeek, rivisto da Opus): banco di prova headless. Test 41/41. Risultati in
   `benchmark_risultati/LEGGIMI.md`: 1.000 abitanti a 330x, 5.000 a 66x, 20.000 a 17x (carico sintetico).
 
+- 11/12 notte: compiti 3a (terreno), 3b (grafica isometrica, giorno/notte, stagioni, HUD), 3c (tocco: un dito sposta,
+  due dita zoom, tocco seleziona; interfaccia compatta sotto 800 px) — **105/105 test**, foto a 480×320, 800×480,
+  1280×720, 1920×1080 in `docs/screenshots/`. Analisi AI in bozza: `ANALISI_AI.md` (da approvare).
+- 11/12: pubblicato su GitHub (pubblico, AGPL), README in inglese.
+
 ## PROSSIMA SESSIONE
-- Compito 3c: tocco (un dito sposta, due dita zoom, tocco seleziona) e interfaccia adattabile 480×320 → 1920×1080.
+- Carmelo: provare con ▶️ in Godot (mouse) e dire cosa ne pensa; approvare `ANALISI_AI.md`.
+- FPS reali con la grafica: non ancora misurati (le foto escono dopo 30 fotogrammi).
+- Prossimo blocco: persone (identità, bisogni con utility AI, famiglie, nascita/morte).
 - Quando c'è l'interfaccia: voce «Codice sorgente» nel menu (AGPL, sezione 13).
 - Compito 3: terreno a chunk + grafica isometrica + scena da aprire in Godot (primo test per Carmelo).
 - Da sapere: un Godot di prova appeso (PID 6659, dal 10/12 23:57) non è stato chiuso: chiuderlo con ok.
