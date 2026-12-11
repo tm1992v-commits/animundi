@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Fabbrica degli sprite di Animundi – oggetti fermi (case, alberi, rocce, arredi).
 # Importa uno o più modelli .glb/.gltf e li rende da 1 o più direzioni, con la
-# stessa camera, la stessa luce e lo stesso contorno degli animali: solo lo stile
-# di `stile_animundi.py`, niente impostazioni copiate.
+# stessa camera, lo stesso motore e lo stesso contorno degli animali e la luce
+# degli oggetti fermi (più chiara: `--luce studio` rifà la luce di un tempo):
+# solo lo stile di `stile_animundi.py`, niente impostazioni copiate.
 #
 # Uso:
 #   blender -b --factory-startup --disable-autoexec --python rendi_oggetto.py -- \
 #       --out CARTELLA --name albero --dirs 4 [--size 128] [--colori auto] \
-#       [--hide Icosphere] MODELLO.glb [ALTRO.glb ...]
+#       [--luce oggetti|studio] [--hide Icosphere] MODELLO.glb [ALTRO.glb ...]
 #
 # `--colori auto` prende la texture quando il modello ne ha una (le tavolozze
 # Kenney: senza texture uscirebbero grigi) e altrimenti i colori dei materiali
@@ -39,6 +40,9 @@ NAME = opzioni.get("name", "oggetto")
 SIZE = int(opzioni.get("size", "128"))
 DIRS = int(opzioni.get("dirs", "4"))
 COLORI = opzioni.get("colori", "auto")
+# Luce più chiara degli oggetti fermi: le case non sono più scure come con la
+# luce di studio degli animali (vedi `stile_animundi.py`, modo `oggetti`).
+LUCE = opzioni.get("luce", "oggetti")
 # Una casella del gioco è larga 48 pixel: con `--cella` la scala scritta nel JSON
 # fa cadere lo zoccolo dell'oggetto dentro quella misura (case e alberi).
 CELLA = float(opzioni.get("cella", "48"))
@@ -54,7 +58,7 @@ if COLORI == "auto":
     COLORI = "texture" if stile.ha_texture() else "srgb"
 
 scena = bpy.context.scene
-stile.applica_stile(scena, SIZE, COLORI)
+stile.applica_stile(scena, SIZE, COLORI, LUCE)
 mesh = [o for o in scena.objects if o.type == "MESH"]
 lo, hi = stile.bounds(mesh)
 centro, raggio = stile.centro_e_raggio(lo, hi)
@@ -68,5 +72,5 @@ stile.rendi_direzioni(scena, OUT, NAME, DIRS,
 print("MISURA", json.dumps({
     "name": NAME, "lo": [round(v, 3) for v in lo], "hi": [round(v, 3) for v in hi],
     "modulo_px": round(larghezza_modulo, 2), "scale": round(CELLA / larghezza_modulo, 4),
-    "colori": COLORI, "dirs": DIRS, "size": SIZE}))
+    "colori": COLORI, "luce": LUCE, "dirs": DIRS, "size": SIZE}))
 print("FATTO", NAME, DIRS, "fotogrammi")

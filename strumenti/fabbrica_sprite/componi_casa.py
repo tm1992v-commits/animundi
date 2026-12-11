@@ -1,13 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Fabbrica degli sprite di Animundi – case montate dai pezzi modulari Kenney.
 # Il Fantasy Town Kit dà muri, tetti e comignoli da 1 modulo (1 × 1 × 1): qui si
-# misurano i riquadri dei pezzi (bounding box, mai a occhio) e si compongono due
-# case, una piccola di legno da una casella e una grande di pietra/intonaco da
-# due caselle, poi si rendono con lo stile comune (`stile_animundi.py`).
+# misurano i riquadri dei pezzi (bounding box, mai a occhio) e si compongono le
+# case del villaggio, poi si rendono con lo stile comune (`stile_animundi.py`) e
+# la luce degli oggetti fermi (più chiara: le pareti visibili escono vicine al
+# colore della tavolozza, non più a 0,35×).
 #
 # Uso:
 #   blender -b --factory-startup --disable-autoexec --python componi_casa.py -- \
-#       --out CARTELLA --name casa_legno --tipo legno [--dirs 4] [--size 128]
+#       --out CARTELLA --name casa_legno --tipo legno [--dirs 4] [--size 192] \
+#       [--colori texture] [--luce oggetti|studio]
+#
+# Tipi: `legno` (una casella), `pietra` (due caselle), `intonaco` (una casella
+# con le imposte), `cantiere` (due muri senza tetto: la casa non finita che il
+# villaggio disegna come mucchio di terra e pali).
 import bpy, json, math, os, sys
 from mathutils import Matrix
 
@@ -32,6 +38,9 @@ TIPO = opzioni.get("tipo", "legno")
 DIRS = int(opzioni.get("dirs", "4"))
 SIZE = int(opzioni.get("size", "192"))
 COLORI = opzioni.get("colori", "texture")
+# Luce degli oggetti fermi (vedi `stile_animundi.py`): `studio` rifà le case di
+# prima della prova 7b, `oggetti` è quella scelta da Carmelo.
+LUCE = opzioni.get("luce", "oggetti")
 CELLA = float(opzioni.get("cella", "48"))
 
 # --- Come si montano le due case -------------------------------------------
@@ -58,6 +67,19 @@ CASE: dict[str, dict] = {
         "tetti": [("roof-gable", 0, 0, 0), ("roof-gable-end", 1, 0, 0)],
         "comignolo": (0.7, -0.35),
         "caselle": 2,
+    },
+    "intonaco": {
+        "muri": [("wall-window-shutters", 0, 0, 0), ("wall", 0, 0, 90),
+                 ("wall-window-round", 0, 0, 180), ("wall-door", 0, 0, 270)],
+        "tetti": [("roof-gable", 0, 0, 0)],
+        "comignolo": None,
+        "caselle": 1,
+    },
+    "cantiere": {
+        "muri": [("wall-wood", 0, 0, 0), ("wall-wood", 0, 0, 90)],
+        "tetti": [],
+        "comignolo": None,
+        "caselle": 1,
     },
 }
 
@@ -127,14 +149,15 @@ for pezzo, casella_x, casella_y, gradi in descrizione["muri"]:
     metti_nel_modulo(pezzo, casella_x, casella_y, gradi, -muro_lo.z, centro_cella)
 for pezzo, casella_x, casella_y, gradi in descrizione["tetti"]:
     metti_nel_modulo(pezzo, casella_x, casella_y, gradi, altezza_muri, centro_cella)
-comignolo_x, comignolo_y = descrizione["comignolo"]
-# Comignolo: base a terra (attraversa la casa e il tetto) e cappello in cima.
-base = metti_col_centro("chimney-base", comignolo_x, comignolo_y, 0.0)
-comignolo_lo, comignolo_hi = misura("chimney-base")
-metti_col_centro("chimney-top", comignolo_x, comignolo_y, comignolo_hi.z - comignolo_lo.z)
+if descrizione["comignolo"] is not None:
+    comignolo_x, comignolo_y = descrizione["comignolo"]
+    # Comignolo: base a terra (attraversa la casa e il tetto) e cappello in cima.
+    metti_col_centro("chimney-base", comignolo_x, comignolo_y, 0.0)
+    comignolo_lo, comignolo_hi = misura("chimney-base")
+    metti_col_centro("chimney-top", comignolo_x, comignolo_y, comignolo_hi.z - comignolo_lo.z)
 
 scena = bpy.context.scene
-stile.applica_stile(scena, SIZE, COLORI)
+stile.applica_stile(scena, SIZE, COLORI, LUCE)
 lo, hi = stile.bounds([o for o in scena.objects if o.type == "MESH"])
 centro, raggio = stile.centro_e_raggio(lo, hi)
 stile.crea_camera(scena, centro, raggio)
@@ -145,5 +168,5 @@ print("MISURA", json.dumps({
     "name": NAME, "tipo": TIPO, "lo": [round(v, 3) for v in lo],
     "hi": [round(v, 3) for v in hi], "altezza_muri": round(altezza_muri, 3),
     "modulo_px": round(larghezza_modulo, 2), "scale": round(CELLA / larghezza_modulo, 4),
-    "dirs": DIRS, "size": SIZE, "pezzi": len([o for o in scena.objects if o.type == "MESH"])}))
+    "dirs": DIRS, "size": SIZE, "luce": LUCE, "pezzi": len([o for o in scena.objects if o.type == "MESH"])}))
 print("FATTO", NAME, DIRS, "fotogrammi")

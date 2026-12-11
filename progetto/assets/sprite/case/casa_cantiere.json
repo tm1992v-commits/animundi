@@ -1,0 +1,46 @@
+{
+ "name": "casa_cantiere",
+ "frame_w": 177,
+ "frame_h": 175,
+ "dirs": 4,
+ "anchor": [
+  88.5,
+  130.6
+ ],
+ "anims": {
+  "still": {
+   "frames": 1,
+   "loop": true,
+   "fps": 8,
+   "cells": [
+    [
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     [
+      177,
+      0
+     ]
+    ],
+    [
+     [
+      354,
+      0
+     ]
+    ],
+    [
+     [
+      531,
+      0
+     ]
+    ]
+   ]
+  }
+ },
+ "source": "Kenney (CC0 1.0), Fantasy Town Kit montato e reso con strumenti/fabbrica_sprite",
+ "modulo_px": 175.18,
+ "scale": 0.274
+}

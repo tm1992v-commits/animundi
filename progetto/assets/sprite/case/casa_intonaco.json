@@ -1,0 +1,46 @@
+{
+ "name": "casa_intonaco",
+ "frame_w": 123,
+ "frame_h": 152,
+ "dirs": 4,
+ "anchor": [
+  61.5,
+  123.6
+ ],
+ "anims": {
+  "still": {
+   "frames": 1,
+   "loop": true,
+   "fps": 8,
+   "cells": [
+    [
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     [
+      123,
+      0
+     ]
+    ],
+    [
+     [
+      246,
+      0
+     ]
+    ],
+    [
+     [
+      369,
+      0
+     ]
+    ]
+   ]
+  }
+ },
+ "source": "Kenney (CC0 1.0), Fantasy Town Kit montato e reso con strumenti/fabbrica_sprite",
+ "modulo_px": 111.53,
+ "scale": 0.4304
+}

@@ -1,17 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 class_name VillageRenderer
 extends Node2D
-## Disegna il villaggio in isometrico low-poly, nello stile approvato: case con
-## pareti chiara e scura, tetto a due falde rosso, finestra gialla che si accende
-## di notte; piazza lastricata; magazzino con il mucchio di cibo che cresce con
-## la scorta; cantieri delle case in costruzione.
+## Disegna il villaggio in isometrico low-poly, nello stile approvato: le case
+## sono sprite della fabbrica (`assets/sprite/case/`: Kenney CC0, Fantasy Town
+## Kit montato e reso in Blender) a 0,6 della scala del foglio, come ha scelto
+## Carmelo nella prova 7a; piazza lastricata; magazzino con il mucchio di cibo
+## che cresce con la scorta; cantieri con la casa non finita.
 ##
 ## Tutto è statico: un MeshInstance2D per chunk (solo per i chunk che hanno
-## qualcosa da mostrare), con i triangoli colorati ai vertici dentro
-## `MeshPainter`. Le mesh si rifanno **solo quando il villaggio cambia** (una
-## casa nuova, un cantiere che avanza, la scorta che passa al mucchio dopo, la
-## notte che accende le finestre, un luogo sacro o maledetto che nasce o
-## svanisce): guardare non costa niente a ogni fotogramma.
+## qualcosa da mostrare) con i triangoli colorati ai vertici dentro
+## `MeshPainter`, più un `HouseLayer` per chunk con le case disegnate come
+## ritagli del foglio (un nodo per chunk, mai uno per casa). Mesh e sprite si
+## rifanno **solo quando il villaggio cambia** (una casa nuova, un cantiere che
+## avanza, la scorta che passa al mucchio dopo, la notte che scalda il tono
+## delle case, un luogo sacro o maledetto che nasce o svanisce): guardare non
+## costa niente a ogni fotogramma.
 ##
 ## Legge soltanto i dati pubblici di `LifeSystem` (`village_info`, `houses`),
 ## quelli di `BeliefSystem` (`places`) e l'orologio; non tocca mai lo stato
@@ -26,28 +29,22 @@ const STOCK_STEP: int = 100
 const NIGHT_FROM_HOUR: int = 20
 const NIGHT_TO_HOUR: int = 6
 
-## Casa: misure in pixel dell'esempio di stile (il suo `k` = 2), ridotte a
-## questa scala. Il tetto è a due falde, la finestra guarda lo spettatore.
-const HOUSE_SCALE: float = 0.7
-const HOUSE_SHADOW_POINTS: PackedVector2Array = [
-	Vector2(2.0, 0.0), Vector2(26.0, -2.0), Vector2(30.0, 4.0), Vector2(6.0, 6.0),
-]
-const HOUSE_WALL_LEFT: PackedVector2Array = [
-	Vector2(-12.0, -6.0), Vector2(0.0, 0.0), Vector2(0.0, -14.0), Vector2(-12.0, -20.0),
-]
-const HOUSE_WALL_RIGHT: PackedVector2Array = [
-	Vector2(0.0, 0.0), Vector2(12.0, -6.0), Vector2(12.0, -20.0), Vector2(0.0, -14.0),
-]
-const HOUSE_ROOF_LEFT: PackedVector2Array = [
-	Vector2(-13.0, -19.0), Vector2(0.0, -32.0), Vector2(0.0, -13.0),
-]
-const HOUSE_ROOF_RIGHT: PackedVector2Array = [
-	Vector2(0.0, -32.0), Vector2(13.0, -19.0), Vector2(0.0, -13.0),
-]
-const HOUSE_WINDOW_TOP_LEFT: Vector2 = Vector2(3.0, -10.0)
-const HOUSE_WINDOW_SIZE: Vector2 = Vector2(3.5, 5.0)
-const HOUSE_DOOR_TOP_LEFT: Vector2 = Vector2(-7.0, -7.0)
-const HOUSE_DOOR_SIZE: Vector2 = Vector2(3.5, 7.0)
+## Case: fogli di sprite della fabbrica (uno per tipo di casa) e scala del
+## disegno. La scala del JSON fa cadere il modulo della casa dentro una casella
+## del gioco; 0,6 è quella scelta da Carmelo nella prova 7a («case Kenney a
+## scala 0,6»). I fogli dei cantieri sono a parte: la casa non finita.
+const HOUSE_SHEET_FOLDER: String = "res://assets/sprite/case/"
+const HOUSE_SHEETS: PackedStringArray = ["casa_legno", "casa_pietra", "casa_intonaco"]
+const HOUSE_SITE_SHEET: String = "casa_cantiere"
+const HOUSE_SPRITE_SCALE: float = 0.6
+## La casa si sceglie dalla casella con l'hash del terreno: la stessa casella dà
+## sempre la stessa casa, caselle diverse case diverse (niente caso, niente
+## rimescolamenti quando il villaggio si ridisegna).
+const SALT_HOUSE_SHEET: int = 7321
+const SALT_HOUSE_DIRECTION: int = 7322
+## Di notte le case si scaldano di tono (le finestre accese delle case disegnate
+## a mano non ci sono più: lo sprite è un'immagine sola).
+const HOUSE_NIGHT_TINT: Color = Color(1.0, 0.9, 0.68)
 
 ## Magazzino: più largo di una casa, con il mucchio di cibo a fianco.
 const WAREHOUSE_SCALE: float = 0.9
@@ -68,10 +65,9 @@ const HEAP_HALF_WIDTH: float = 8.0
 const HEAP_MIN_HEIGHT: float = 1.5
 const HEAP_MAX_HEIGHT: float = 13.0
 
-## Cantiere: la base di terra battuta e i pali di legno.
+## Cantiere: la base di terra battuta (sopra ci va lo sprite della casa non
+## finita).
 const SITE_INSET: float = 0.18
-const SITE_POST_HEIGHT: float = 9.0
-const SITE_POST_HALF: float = 1.0
 
 ## Luoghi sacri e maledetti: un cerchio di pietre con, al centro, una piccola
 ## fiamma dorata (sacro) oppure una macchia viola-grigia con pietre scure
@@ -92,13 +88,6 @@ const PAVING_INSET: float = 0.06
 const PAVING_RIM: float = 0.1
 
 # --- colori (dall'esempio di stile) ----------------------------------------
-const WALL_LIGHT: Color = Color("#E8DCC2")     # 232, 220, 194
-const WALL_DARK: Color = Color("#C4B698")      # 196, 182, 152
-const ROOF_LIGHT: Color = Color("#BA563E")     # 186, 86, 62
-const ROOF_DARK: Color = Color("#96402E")      # 150, 64, 46
-const WINDOW_LIT: Color = Color("#FFD678")     # 255, 214, 120
-const WINDOW_DARK: Color = Color("#4A5568")
-const DOOR_COLOR: Color = Color("#6B4A2E")
 const PAVING_LIGHT: Color = Color("#D9D2C2")
 const PAVING_DARK: Color = Color("#C0B8A4")
 const WAREHOUSE_ROOF_LIGHT: Color = Color("#8C5A3C")
@@ -108,7 +97,6 @@ const WAREHOUSE_WALL_DARK: Color = Color("#A88A5C")
 const HEAP_LIGHT: Color = Color("#E0B44C")
 const HEAP_DARK: Color = Color("#B98C2E")
 const SITE_DIRT: Color = Color("#8A6A46")
-const SITE_POST: Color = Color("#7A5A3A")
 ## Luogo sacro: pietre chiare e fiamma dorata.
 const SACRED_STONE_LIGHT: Color = Color("#EFE7D2")
 const SACRED_STONE_DARK: Color = Color("#CFC4A8")
@@ -119,6 +107,21 @@ const CURSED_STONE_LIGHT: Color = Color("#4E4858")
 const CURSED_STONE_DARK: Color = Color("#37323F")
 const CURSED_GROUND: Color = Color("#5C4E63")
 const CURSED_GROUND_DARK: Color = Color("#483E50")
+
+## Le case di un chunk come ritagli del foglio della fabbrica: le disegna il
+## nodo stesso (un nodo per chunk, mai uno per casa) e solo quando il villaggio
+## cambia.
+class HouseLayer extends Node2D:
+	## Una voce per casa: profondità (`x + y`), x, texture, rettangolo sullo
+	## schermo e ritaglio nel foglio.
+	var cells: Array[Dictionary] = []
+
+	func _draw() -> void:
+		for cell: Dictionary in cells:
+			var texture: Texture2D = cell["texture"]
+			var rect: Rect2 = cell["rect"]
+			var region: Rect2 = cell["region"]
+			draw_texture_rect_region(texture, rect, region)
 
 ## Il villaggio da disegnare (solo letto).
 var life: LifeSystem = null
@@ -132,6 +135,11 @@ var map: TerrainMap = null
 var night: bool = false
 
 var _meshes: Array[MeshInstance2D] = []
+## Un livello di disegno delle case per chunk (stessa profondità del villaggio).
+var _house_layers: Array[HouseLayer] = []
+## I fogli delle case finite e quello del cantiere ({} se manca).
+var _house_sheets: Array[Dictionary] = []
+var _site_sheet: Dictionary = {}
 var _chunks_per_side: int = 0
 ## Firma del villaggio disegnato: se non cambia, non si rifà niente.
 var _signature: String = ""
@@ -152,6 +160,10 @@ func setup(life_system: LifeSystem, terrain_system: TerrainSystem,
 	for mesh_instance: MeshInstance2D in _meshes:
 		mesh_instance.free()
 	_meshes.clear()
+	for layer: HouseLayer in _house_layers:
+		layer.free()
+	_house_layers.clear()
+	_load_house_sheets()
 	_chunks_per_side = 0
 	map = null
 	if terrain_system != null:
@@ -163,6 +175,13 @@ func setup(life_system: LifeSystem, terrain_system: TerrainSystem,
 			mesh_instance.z_index = DepthOrder.z_for(chunk, _chunks_per_side, DepthOrder.VILLAGE)
 			add_child(mesh_instance)
 			_meshes.append(mesh_instance)
+			# Le case come sprite: stessa profondità del villaggio, sopra i
+			# poligoni (piazza, magazzino, luoghi), sotto le persone.
+			var layer: HouseLayer = HouseLayer.new()
+			layer.z_index = DepthOrder.z_for(chunk, _chunks_per_side, DepthOrder.VILLAGE)
+			layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			add_child(layer)
+			_house_layers.append(layer)
 	_signature = ""
 	_last_tick = -1
 	_built = {}
@@ -188,7 +207,7 @@ func refresh(force: bool = false) -> void:
 	_signature = signature
 	_rebuild()
 
-## Vero se a quest'ora le finestre sono accese.
+## Vero di notte (le case si scaldano di tono, il magazzino resta com'è).
 func _is_night() -> bool:
 	if clock == null:
 		return night
@@ -196,7 +215,7 @@ func _is_night() -> bool:
 	return hour >= NIGHT_FROM_HOUR or hour < NIGHT_TO_HOUR
 
 ## Tutto ciò che cambia il disegno del villaggio: posizioni, cantieri, mucchio
-## del cibo a scatti, finestre accese o spente e luoghi sacri o maledetti.
+## del cibo a scatti, giorno o notte e luoghi sacri o maledetti.
 func _signature_of() -> String:
 	var info: Dictionary = life.village_info()
 	var parts: PackedStringArray = PackedStringArray()
@@ -224,11 +243,13 @@ static func _stock_step(info: Dictionary) -> int:
 func _rebuild() -> void:
 	rebuilds += 1
 	var per_chunk: Dictionary = {}
+	var per_chunk_cells: Dictionary = {}
 	_append_plaza(per_chunk)
 	_append_warehouse(per_chunk)
-	_append_houses(per_chunk)
+	_append_houses(per_chunk, per_chunk_cells)
 	_append_places(per_chunk)
 	_built = per_chunk
+	_show_house_cells(per_chunk_cells)
 	for chunk: int in range(_meshes.size()):
 		_meshes[chunk].mesh = null
 		var arrays: Array = per_chunk.get(chunk, [])
@@ -263,6 +284,42 @@ func built_chunks() -> PackedInt32Array:
 	for chunk: int in chunks:
 		result.append(chunk)
 	return result
+
+## Nomi dei fogli delle case caricati, in ordine, con il cantiere in fondo (per
+## i test e le foto).
+func house_sheet_names() -> PackedStringArray:
+	var nomi: PackedStringArray = PackedStringArray()
+	for sheet: Dictionary in _house_sheets:
+		nomi.append(str(sheet["name"]))
+	if not _site_sheet.is_empty():
+		nomi.append(str(_site_sheet["name"]))
+	return nomi
+
+## La casa scelta per la casella (x, y): nome del foglio, direzione (quale dei
+## quattro fotogrammi) e misura sullo schermo. La stessa casella dà sempre la
+## stessa casa; {} se i fogli non ci sono.
+func house_choice(x: int, y: int) -> Dictionary:
+	var sheet: Dictionary = _house_sheet(x, y)
+	if sheet.is_empty():
+		return {}
+	return {
+		"sheet": str(sheet["name"]),
+		"direction": _stable_index(x, y, SALT_HOUSE_DIRECTION, int(sheet["dirs"])),
+		"size": Vector2(sheet["frame"]) * float(sheet["scale"]) * HOUSE_SPRITE_SCALE,
+	}
+
+## Il tono con cui si disegnano le case adesso: bianco di giorno (il colore del
+## foglio), caldo di notte.
+func house_tint() -> Color:
+	return HOUSE_NIGHT_TINT if night else Color.WHITE
+
+## Quante case (finite e in costruzione) sono disegnate come sprite: serve ai
+## test per sapere che nessuna casa resta senza.
+func house_sprite_count() -> int:
+	var totale: int = 0
+	for layer: HouseLayer in _house_layers:
+		totale += layer.cells.size()
+	return totale
 
 ## Vertici e colori del chunk `chunk`, creandoli se è la prima cosa che ci finisce.
 func _arrays_for(per_chunk: Dictionary, chunk: int) -> Array:
@@ -376,54 +433,141 @@ func _append_heap(per_chunk: Dictionary, chunk: int, base: Vector2,
 	MeshPainter.push_triangle(arrays[0], arrays[1], left, right, top, HEAP_DARK)
 	MeshPainter.push_triangle(arrays[0], arrays[1], left, foot, top, HEAP_LIGHT)
 
-## Le case abitate (una per casa finita) e i cantieri aperti.
-func _append_houses(per_chunk: Dictionary) -> void:
+## Le case abitate (una per casa finita) e i cantieri aperti: le case sono
+## ritagli del foglio della fabbrica, i cantieri tengono la terra battuta e ci
+## mettono sopra la casa non finita.
+func _append_houses(per_chunk: Dictionary, cells: Dictionary) -> void:
 	for house: Dictionary in life.houses():
 		var x: int = int(house["x"])
 		var y: int = int(house["y"])
-		if bool(house["building"]):
+		var ground: Variant = _ground(x, y)
+		if ground == null:
+			continue
+		var building: bool = bool(house["building"])
+		if building:
 			_append_build_site(per_chunk, x, y)
-		else:
-			_append_house(per_chunk, x, y)
+		var sheet: Dictionary = _site_sheet if building else _house_sheet(x, y)
+		if sheet.is_empty():
+			continue
+		var direction: int = _stable_index(x, y, SALT_HOUSE_DIRECTION, int(sheet["dirs"]))
+		_add_house_sprite(cells, map.chunk_of(x, y), x, y, ground, sheet, direction)
 
-## Una casa come nell'esempio: ombra a terra, pareti chiara e scura, tetto a due
-## falde, porta e finestra (gialla di notte, buia di giorno).
-func _append_house(per_chunk: Dictionary, x: int, y: int) -> void:
-	var ground: Variant = _ground(x, y)
-	if ground == null:
-		return
-	var chunk: int = map.chunk_of(x, y)
-	var base: Vector2 = ground
-	var arrays: Array = _arrays_for(per_chunk, chunk)
-	MeshPainter.push_polygon(arrays[0], arrays[1],
-			MeshPainter.offset_points(HOUSE_SHADOW_POINTS, base), TerrainPalette.shadow_color(
-					_cell_color(x, y)))
-	_add_polygon(per_chunk, chunk, base, HOUSE_WALL_LEFT, WALL_LIGHT, HOUSE_SCALE)
-	_add_polygon(per_chunk, chunk, base, HOUSE_WALL_RIGHT, WALL_DARK, HOUSE_SCALE)
-	_add_polygon(per_chunk, chunk, base, HOUSE_ROOF_LEFT, ROOF_LIGHT, HOUSE_SCALE)
-	_add_polygon(per_chunk, chunk, base, HOUSE_ROOF_RIGHT, ROOF_DARK, HOUSE_SCALE)
-	MeshPainter.push_rect(arrays[0], arrays[1],
-			base + Vector2(HOUSE_WINDOW_TOP_LEFT.x, HOUSE_WINDOW_TOP_LEFT.y) * HOUSE_SCALE,
-			HOUSE_WINDOW_SIZE * HOUSE_SCALE, WINDOW_LIT if night else WINDOW_DARK)
-	MeshPainter.push_rect(arrays[0], arrays[1],
-			base + Vector2(HOUSE_DOOR_TOP_LEFT.x, HOUSE_DOOR_TOP_LEFT.y) * HOUSE_SCALE,
-			HOUSE_DOOR_SIZE * HOUSE_SCALE, DOOR_COLOR)
+## Aggiunge una casa come ritaglio del foglio nel chunk `chunk`, con l'ancora
+## dei piedi sul centro della casella. La scala è quella del JSON (una casella
+## di gioco) moltiplicata per `HOUSE_SPRITE_SCALE`.
+func _add_house_sprite(cells: Dictionary, chunk: int, x: int, y: int, foot: Vector2,
+		sheet: Dictionary, direction: int) -> void:
+	var frame: Vector2 = sheet["frame"]
+	var scale_sprite: float = float(sheet["scale"]) * HOUSE_SPRITE_SCALE
+	var ancora: Vector2 = sheet["anchor"]
+	var direzioni: Array = sheet["cells"]
+	var fotogrammi: Array = direzioni[direction]
+	var origine: Array = fotogrammi[0]
+	if not cells.has(chunk):
+		var vuoto: Array[Dictionary] = []
+		cells[chunk] = vuoto
+	var sprites: Array[Dictionary] = cells[chunk]
+	sprites.append({
+		"depth": DepthOrder.depth_key(float(x), float(y)),
+		"x": x,
+		"texture": sheet["texture"],
+		"rect": Rect2(foot - ancora * scale_sprite, frame * scale_sprite),
+		"region": Rect2(Vector2(float(origine[0]), float(origine[1])), frame),
+	})
 
-## Cantiere: terra battuta e quattro pali, finché la casa non è finita.
+## Mette le case disegnate nei livelli dei chunk, dal fondo verso lo spettatore
+## (la profondità è quella di `DepthOrder`) e con il tono della notte.
+func _show_house_cells(cells: Dictionary) -> void:
+	for chunk: int in range(_house_layers.size()):
+		var layer: HouseLayer = _house_layers[chunk]
+		var sprites: Array[Dictionary] = []
+		if cells.has(chunk):
+			sprites = cells[chunk]
+		sprites.sort_custom(_sprite_before)
+		layer.cells = sprites
+		layer.self_modulate = house_tint()
+		layer.queue_redraw()
+
+## Ordine delle case dentro un chunk: prima quelle più in alto sullo schermo
+## (dietro), a parità prima quella più a sinistra.
+static func _sprite_before(a: Dictionary, b: Dictionary) -> bool:
+	if float(a["depth"]) != float(b["depth"]):
+		return float(a["depth"]) < float(b["depth"])
+	return int(a["x"]) < int(b["x"])
+
+## Il foglio della casa della casella (x, y): lo sceglie la casella, quindi è
+## sempre lo stesso; {} se i fogli non ci sono.
+func _house_sheet(x: int, y: int) -> Dictionary:
+	if _house_sheets.is_empty():
+		return {}
+	return _house_sheets[_stable_index(x, y, SALT_HOUSE_SHEET, _house_sheets.size())]
+
+## Un indice stabile fra 0 e `quanti - 1` ricavato dalla casella e da un sale:
+## niente caso, così due disegni dello stesso villaggio sono identici.
+static func _stable_index(x: int, y: int, sale: int, quanti: int) -> int:
+	if quanti <= 0:
+		return 0
+	return clampi(int(TerrainPalette.hash01(x, y, sale) * float(quanti)), 0, quanti - 1)
+
+## Carica i fogli delle case (JSON + PNG) dalla cartella del gioco. Il PNG si
+## legge come file e non dal sistema di importazione: così il disegno funziona
+## anche con `--headless` e senza i file `.import`.
+func _load_house_sheets() -> void:
+	_house_sheets.clear()
+	for nome: String in HOUSE_SHEETS:
+		var sheet: Dictionary = _read_house_sheet(nome)
+		if not sheet.is_empty():
+			_house_sheets.append(sheet)
+	_site_sheet = _read_house_sheet(HOUSE_SITE_SHEET)
+
+## Un foglio della fabbrica: nome, immagine (con mipmap), misura del fotogramma,
+## ancora dei piedi, scala del JSON e posizione dei quattro fotogrammi.
+## {} se il file manca o è illeggibile (lo dice `push_error`).
+func _read_house_sheet(nome: String) -> Dictionary:
+	var base: String = HOUSE_SHEET_FOLDER + nome
+	var testo: String = FileAccess.get_file_as_string(base + ".json")
+	var grezzo: PackedByteArray = FileAccess.get_file_as_bytes(base + ".png")
+	if testo.is_empty() or grezzo.is_empty():
+		push_error("foglio della casa mancante: %s (json o png)" % base)
+		return {}
+	var dati: Variant = JSON.parse_string(testo)
+	var immagine: Image = Image.new()
+	if not (dati is Dictionary) or immagine.load_png_from_buffer(grezzo) != OK:
+		push_error("foglio della casa illeggibile: %s" % base)
+		return {}
+	var data: Dictionary = dati
+	var anims: Variant = data.get("anims")
+	if not (anims is Dictionary):
+		push_error("foglio della casa senza animazioni: %s" % base)
+		return {}
+	var anim: Variant = (anims as Dictionary).get("still")
+	if not (anim is Dictionary):
+		push_error("foglio della casa senza l'animazione «still»: %s" % base)
+		return {}
+	var cells: Variant = (anim as Dictionary).get("cells")
+	if not (cells is Array) or (cells as Array).is_empty():
+		push_error("foglio della casa senza fotogrammi: %s" % base)
+		return {}
+	var ancora: Variant = data.get("anchor")
+	if not (ancora is Array) or (ancora as Array).size() < 2:
+		push_error("foglio della casa senza ancora: %s" % base)
+		return {}
+	immagine.generate_mipmaps()
+	var piedi: Array = ancora
+	return {
+		"name": nome,
+		"texture": ImageTexture.create_from_image(immagine),
+		"frame": Vector2(float(data["frame_w"]), float(data["frame_h"])),
+		"anchor": Vector2(float(piedi[0]), float(piedi[1])),
+		"scale": float(data.get("scale", 1.0)),
+		"dirs": (cells as Array).size(),
+		"cells": cells,
+	}
+
+## Cantiere: la terra battuta della casella, sotto la casa non finita.
 func _append_build_site(per_chunk: Dictionary, x: int, y: int) -> void:
-	var ground: Variant = _ground(x, y)
-	if ground == null:
-		return
-	var chunk: int = map.chunk_of(x, y)
 	var z: float = float(map.get_height(x, y))
-	_add_tile(per_chunk, chunk, x, y, z, SITE_INSET, 1.0 - SITE_INSET, SITE_DIRT)
-	var arrays: Array = _arrays_for(per_chunk, chunk)
-	for corner: Vector2 in [Vector2(0.25, 0.25), Vector2(0.75, 0.25), Vector2(0.25, 0.75),
-			Vector2(0.75, 0.75)]:
-		var foot: Vector2 = Iso.tile_to_screen(float(x) + corner.x, float(y) + corner.y, z)
-		MeshPainter.push_rect(arrays[0], arrays[1],
-				foot + Vector2(-SITE_POST_HALF, -SITE_POST_HEIGHT),
-				Vector2(SITE_POST_HALF * 2.0, SITE_POST_HEIGHT), SITE_POST)
+	_add_tile(per_chunk, map.chunk_of(x, y), x, y, z, SITE_INSET, 1.0 - SITE_INSET, SITE_DIRT)
 
 ## I luoghi sacri e maledetti vivi, nella fascia di profondità del villaggio (sotto
 ## le persone): un segno sobrio per ciascuno, costruito con gli stessi poligoni

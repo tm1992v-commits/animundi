@@ -33,6 +33,28 @@ LIGHT_DIRECTION = (0.45, -0.35, 0.82)
 #  `texture`  la texture del modello (i pacchetti Kenney con tavolozza: senza
 #             questo le case uscirebbero tutte grigie).
 COLORI = ("material", "srgb", "texture")
+## Modi di illuminare (`--luce`):
+#  `studio`  la luce di studio di sempre: è quella degli animali e delle
+#            persone (Blender «Default», esposizione 1.0, così la pecora esce
+#            identica);
+#  `oggetti` la luce di studio «outdoor» di Blender (la stessa camera e lo
+#            stesso motore, con più luce sulle facce verticali) e la scena un
+#            po' più esposta: gli oggetti fermi hanno poche facce grandi e con
+#            la luce di studio le due pareti visibili uscivano a ~0,35× del
+#            colore della tavolozza, cioè troppo cupe.
+#
+# Misura del colore delle pareti (resa piatta = colori puri della tavolozza,
+# quindi rapporto di luce per pixel; vedi il rapporto del compito 7b):
+#   luce `studio`    pareti 0,41×   (legno; era il «0,35×» del compito)
+#   luce `oggetti`   pareti 0,72× (legno), 0,56× (pietra), 0,60× (intonaco),
+#                    tetti 0,88×, nessun pixel in saturazione.
+LUCI = ("studio", "oggetti")
+## Luce di studio di Blender, esposizione della scena (in stop) e intensità
+#  delle ombre portate per ogni modo di illuminare. `studio` tiene i numeri di
+#  sempre.
+LUCE_DI_STUDIO: dict[str, str] = {"studio": "Default", "oggetti": "outdoor.sl"}
+ESPOSIZIONE: dict[str, float] = {"studio": 1.0, "oggetti": 1.5}
+OMBRE: dict[str, float] = {"studio": 0.35, "oggetti": 0.35}
 ## Modelli importabili.
 ESTENSIONI_MODELLO = (".glb", ".gltf")
 
@@ -73,20 +95,40 @@ def ha_texture() -> bool:
 				return True
 	return False
 
-def applica_stile(scena: bpy.types.Scene, lato: int, colori: str = "material") -> None:
+def imposta_luce_di_studio(shading, nome: str) -> None:
+	"""Sceglie una delle luci di studio di Blender per nome.
+
+	Le luci di studio arrivano con Blender (nessun file di terzi): «Default» è
+	quella di sempre, «outdoor.sl» ha più luce ambiente sulle facce verticali.
+	Se il nome non c'è si ferma con un errore chiaro invece di rendere con la
+	luce sbagliata.
+	"""
+	for luce in bpy.context.preferences.studio_lights:
+		if luce.name == nome and luce.type == "STUDIO":
+			shading.studio_light = nome
+			return
+	raise SystemExit("luce di studio %r non disponibile in questo Blender" % nome)
+
+def applica_stile(scena: bpy.types.Scene, lato: int, colori: str = "material",
+		luce: str = "studio") -> None:
 	"""Motore, colori, luce, contorno, trasparenza e misura del fotogramma.
 
 	`lato` è il lato del fotogramma in pixel: si rende al doppio e si riduce a
-	metà (bordi morbidi, come la pecora).
+	metà (bordi morbidi, come la pecora). `luce` sceglie fra la luce di studio
+	di sempre (`studio`, gli animali e le persone) e quella più chiara degli
+	oggetti fermi (`oggetti`: case, alberi, rocce).
 	"""
 	if colori not in COLORI:
 		raise SystemExit("--colori vuole uno di %s, non %r" % (", ".join(COLORI), colori))
+	if luce not in LUCI:
+		raise SystemExit("--luce vuole uno di %s, non %r" % (", ".join(LUCI), luce))
 	scena.render.engine = "BLENDER_WORKBENCH"
 	shading = scena.display.shading
 	shading.light = "STUDIO"
+	imposta_luce_di_studio(shading, LUCE_DI_STUDIO[luce])
 	shading.color_type = "TEXTURE" if colori == "texture" else "MATERIAL"
 	shading.show_shadows = True
-	shading.shadow_intensity = 0.35
+	shading.shadow_intensity = OMBRE[luce]
 	shading.show_cavity = False
 	shading.show_object_outline = True
 	shading.object_outline_color = (0.10, 0.08, 0.06)
@@ -98,7 +140,7 @@ def applica_stile(scena: bpy.types.Scene, lato: int, colori: str = "material") -
 	scena.render.image_settings.file_format = "PNG"
 	scena.render.image_settings.color_mode = "RGBA"
 	scena.view_settings.view_transform = "Standard"
-	scena.view_settings.exposure = 1.0
+	scena.view_settings.exposure = ESPOSIZIONE[luce]
 	if colori == "srgb":
 		colori_srgb_a_lineare()
 

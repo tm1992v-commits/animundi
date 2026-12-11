@@ -456,7 +456,6 @@ func test_village_renderer_draws_plaza_warehouse_and_houses() -> void:
 	assert_true(chunks.size() > 0, "il villaggio ha dei chunk da disegnare")
 	var vertices_total: int = 0
 	var has_paving: bool = false
-	var has_roof: bool = false
 	var has_warehouse: bool = false
 	for chunk: int in chunks:
 		var arrays: Array = village.built_arrays(chunk)
@@ -467,13 +466,15 @@ func test_village_renderer_draws_plaza_warehouse_and_houses() -> void:
 		vertices_total += vertices.size()
 		var packed: PackedColorArray = PackedColorArray(colors)
 		has_paving = has_paving or _count_color(packed, VillageRenderer.PAVING_DARK) > 0
-		has_roof = has_roof or _count_color(packed, VillageRenderer.ROOF_LIGHT) > 0
 		has_warehouse = has_warehouse or _count_color(packed,
 				VillageRenderer.WAREHOUSE_ROOF_LIGHT) > 0
 	assert_true(vertices_total > 0, "il villaggio ha dei vertici")
 	assert_true(has_paving, "la piazza è lastricata")
-	assert_true(has_roof, "le case hanno il tetto rosso")
 	assert_true(has_warehouse, "il magazzino c'è")
+	# Le case non sono più poligoni: sono ritagli del foglio della fabbrica
+	# (il tetto, la porta e la finestra stanno dentro lo sprite).
+	assert_eq(village.house_sprite_count(), runner.life.houses().size(),
+			"ogni casa del villaggio è disegnata come sprite")
 	village.free()
 	runner.free()
 
@@ -506,18 +507,18 @@ func _has_color(village: VillageRenderer, color: Color) -> bool:
 			return true
 	return false
 
-func test_village_windows_are_lit_only_at_night() -> void:
+func test_village_houses_take_the_night_tone_only_at_night() -> void:
 	var runner: SimulationRunner = _runner(WORLD_SEED)
 	var village: VillageRenderer = VillageRenderer.new()
 	village.clock = runner.world.clock
 	village.setup(runner.life, runner.terrain)
 	assert_false(village.night, "il mondo comincia di giorno")
-	assert_true(_has_color(village, VillageRenderer.WINDOW_DARK), "di giorno la finestra è buia")
-	assert_false(_has_color(village, VillageRenderer.WINDOW_LIT), "di giorno non è accesa")
+	assert_eq(village.house_tint(), Color.WHITE, "di giorno le case hanno il colore del foglio")
 	runner.world.clock.tick = VillageRenderer.NIGHT_FROM_HOUR * WorldClock.TICKS_PER_HOUR
 	village.refresh(false)
 	assert_true(village.night, "a quell'ora è notte")
-	assert_true(_has_color(village, VillageRenderer.WINDOW_LIT), "di notte la finestra è accesa")
+	assert_eq(village.house_tint(), VillageRenderer.HOUSE_NIGHT_TINT,
+			"di notte le case si scaldano di tono")
 	village.free()
 	runner.free()
 
