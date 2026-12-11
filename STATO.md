@@ -44,6 +44,9 @@
   evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
+- **Grafica (decisione di Carmelo 11/12):** case Kenney (Fantasy Town Kit) a **scala 0,6**; alberi: restano i nostri;
+  prova 7a fatta (`docs/prototipi/kenney_*`). Prossimo: 7b = pareti più chiare, persone più leggibili, poi case Kenney
+  nel gioco vero (al posto delle case disegnate), con ordine di profondità giusto.
 - **Difetto poteri (Carmelo 11/12) CORRETTO (compito 5e):** i pulsanti stavano in fondo alla scheda, tagliati dallo
   scorrimento → ora sotto le barre, scheda aggiornata senza ricostruire i pulsanti; scritta in basso («Hai ferito…
   salute 100 % → 65 %»), effetti grandi in pixel di schermo, un tick solo se in pausa. Prova con clic vero:
