@@ -13,6 +13,15 @@ Con le case Kenney nel gioco si vede bene: le persone camminano **attraverso** l
   (`AStarGrid2D.set_point_weight_scale`, peso più basso, numero in `data/life.json`), così le persone le preferiscono
   e si formano vie riconoscibili. La piazza resta calpestabile.
 
+## Cosa si vede oggi (dopo il 7b, `docs/screenshots/case_kenney_1920x1080.png`)
+Le case sono **ammucchiate**, attaccate e sovrapposte in un blocco unico. Il tipo di casa (legno, pietra, intonaco,
+cantiere) e la direzione li sceglie oggi il **renderer** con `TerrainPalette.hash01`. Ma la casa di pietra è lunga
+**2 caselle** (vedi `progetto/assets/sprite/case/*.json`), quindi l'ingombro deve stare nella simulazione: il tipo e la
+direzione si scelgono in `sim/life/` (in modo deterministico, ingombro per tipo in `data/life.json`) e si salvano
+nel villaggio. Il renderer **legge** tipo e direzione invece di sceglierli, e la porta sta sul lato giusto dello
+sprite (guarda dove sta la porta nei modelli di `componi_casa.py`). Il test `tests/test_house_sprites.gd` va
+adattato, non indebolito.
+
 ## Parti (una alla volta, ognuna verificata prima della successiva)
 1. **Dati nel villaggio** (`sim/life/village.gd`): porta di ogni casa, cantiere e magazzino (`door_x/door_y` o
    simile) e l'elenco delle caselle strada; tutto in `to_dict`/`from_dict`. **Salvataggi vecchi**: se mancano porte
@@ -34,7 +43,7 @@ Con le case Kenney nel gioco si vede bene: le persone camminano **attraverso** l
    il resto, coerenti con lo stile delle caselle della piazza; nessun nodo per casella (disegno unico o MultiMesh).
 
 ## File
-Modificabili: "progetto/sim/life/", "progetto/data/life.json", "progetto/render/village_renderer.gd",
+Modificabili: "progetto/sim/life/", "progetto/data/life.json", "progetto/render/village_renderer.gd", "progetto/tests/test_house_sprites.gd",
 "progetto/render/people_renderer.gd" (o il file che disegna le persone), "progetto/ui/person_card.gd",
 "progetto/i18n/strings.csv", "progetto/tests/", "progetto/bench/", "docs/screenshots/".
 NON toccare: `progetto/sim/core/`, `progetto/sim/terrain/`, altri blocchi in `progetto/sim/`, `progetto/project.godot`
