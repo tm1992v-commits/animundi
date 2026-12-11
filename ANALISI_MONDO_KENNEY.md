@@ -29,6 +29,25 @@ piastrelle (fianchi, angoli, rive in salita), e l'aspetto Kenney lì non è anco
 nel gioco. Va notato anche che nella prova le strade e il fiume sono larghi e curvi (pezzi Kenney fatti apposta),
 mentre le nostre strade del 7c sono larghe una casella: si usano i pezzi `ground_path*` da una casella.
 
+## Risultati della prova 9a (11/12 sera, `docs/prototipi/mondo_kenney_dislivelli.png`)
+Script: `strumenti/fabbrica_sprite/prova_dislivelli_kenney.py` (isola 14×14, gradini da 0 a 7, mare, sabbia, prato,
+bosco di pini nostri in 3D, collina, roccia).
+- **Misure dei pezzi Kenney** (Nature Kit): la casella è 1×1. `cliff_block` è alto 1, `cliff_blockHalf` 0,5,
+  `cliff_blockQuarter` 0,25. Il prato `ground_grass` è una lastra senza spessore a quota −0,05.
+- **Un gradino del gioco = un quarto di blocco.** Con la camera 2:1 un quarto di blocco viene circa 7 px, contro i
+  nostri 9 px (`HEIGHT_STEP`). Per il passo 9c ci sono due scelte: portare `HEIGHT_STEP` a circa 7,3 oppure
+  stirare i fianchi in altezza di 1,23 volte. La prima è più pulita, e la simulazione non usa quel numero.
+- **I fianchi a strati si leggono bene**, anche 7 gradini impilati: le colline sembrano terrazze, come nei giochi
+  Kenney.
+- **Il mare non c'è nel pacchetto:** `ground_riverTile` è una pozza sul prato. Il mare resta una lastra d'acqua
+  nostra (con il riflesso di oggi). I pezzi `ground_river*` servono per i fiumi, quando la simulazione li avrà.
+- **Colori da correggere nella fabbrica:** il prato Kenney è verde acqua (portato al nostro verde). I pezzi
+  «stone» hanno fianchi e rocce azzurro ghiaccio (portati al grigio). I pezzi «rock» sono rossicci: vanno bene come
+  terra sotto il prato.
+- **Righe sottili fra le caselle:** si vedono i bordi di ogni piastrella. È un effetto «a scacchiera» gradevole, ma
+  diverso dal gioco di oggi: da decidere se tenerlo.
+- **Gli alberi a punta nostri in 3D** stanno bene accanto ai pezzi Kenney.
+
 ## Tre strade possibili, e quale consiglio
 | Strada | Com'è | Pro | Contro |
 |---|---|---|---|
