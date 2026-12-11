@@ -39,7 +39,7 @@ const ELDER_SCALE: float = 0.94
 const ELDER_LIGHTNESS: float = 0.3
 
 ## Colori del corpo per azione, nello stesso ordine di `LifePopulation.ACTION_*`
-## (dall'esempio di stile: rosso, blu, giallo, viola, poi due tinte nostre).
+## (dall'esempio di stile: rosso, blu, giallo, viola, poi tinte nostre).
 const ACTION_COLORS: Array[Color] = [
 	Color("#8C93A8"),   # none: fermo, grigio-azzurro
 	Color("#D1495B"),   # eat: rosso
@@ -47,7 +47,33 @@ const ACTION_COLORS: Array[Color] = [
 	Color("#E8B43C"),   # sleep: giallo
 	Color("#7850A0"),   # socialize: viola
 	Color("#6E8B4A"),   # idle: verde oliva
+	Color("#9A5B2A"),   # chop: marrone legno
+	Color("#4F7FA8"),   # build: azzurro da cantiere
 ]
+
+## Attrezzo in mano: niente, ascia, martello, cesto, ciocco sulle spalle. Un solo
+## disegno per figura (nessun nodo per persona), scelto dall'azione.
+const TOOL_NONE: int = 0
+const TOOL_AXE: int = 1
+const TOOL_HAMMER: int = 2
+const TOOL_BASKET: int = 3
+const TOOL_LOG: int = 4
+## Attrezzo che si vede per ogni azione (`LifePopulation.ACTION_*`): la legna in
+## spalla vince sull'ascia, perché è quello che si sta facendo adesso.
+const ACTION_TOOLS: PackedInt32Array = [
+	TOOL_NONE, TOOL_NONE, TOOL_BASKET, TOOL_NONE, TOOL_NONE, TOOL_NONE, TOOL_AXE, TOOL_HAMMER,
+]
+
+## Colori degli attrezzi: manico di legno, testa di ferro, vimini del cesto.
+const TOOL_WOOD_COLOR: Color = Color("#7A5230")
+const TOOL_IRON_COLOR: Color = Color("#4A4E58")
+const TOOL_BASKET_COLOR: Color = Color("#C9A45C")
+const LOG_COLOR: Color = Color("#8A5A2E")
+const LOG_BARK_COLOR: Color = Color("#6B4422")
+## «zzz» di chi dorme fuori casa: colore chiaro, si legge anche di notte.
+const SLEEP_COLOR: Color = Color("#E8ECF7")
+## Velocità (radianti al secondo reale) del colpo d'ascia e di martello.
+const TOOL_SWING_SPEED: float = 7.0
 
 ## Dondolio del passo: ampiezza in pixel, velocità in radianti al secondo.
 const WALK_BOB: float = 0.9
@@ -55,6 +81,7 @@ const WALK_SWAY: float = 0.45
 const WALK_SPEED: float = 9.0
 ## Sali dell'hash per la fase di ogni persona.
 const SALT_WALK_PHASE: int = 41
+const SALT_TOOL_PHASE: int = 42
 
 ## Quanti tick al secondo vale il mondo quando non c'è un `SimulationRunner` da
 ## leggere (prove di disegno): 1x, un tick ogni secondo reale.
@@ -199,6 +226,8 @@ var _goal_cell: PackedVector2Array = PackedVector2Array()
 var _goal: PackedVector2Array = PackedVector2Array()
 ## Fase del dondolio di ogni persona (radianti).
 var _walk_phase: PackedFloat32Array = PackedFloat32Array()
+## Fase del colpo d'ascia o di martello di ogni persona (radianti).
+var _tool_phase: PackedFloat32Array = PackedFloat32Array()
 ## Effetti accesi, uno per persona colpita: tipo, tempo trascorso, punto ai
 ## piedi, misura e colori della figurina al momento del potere.
 var _effects: Dictionary = {}
@@ -218,6 +247,12 @@ class PersonLayer:
 	var bobs: PackedVector2Array = PackedVector2Array()
 	var selected: PackedByteArray = PackedByteArray()
 	var depths: PackedFloat32Array = PackedFloat32Array()
+	## Attrezzo in mano (`PeopleRenderer.TOOL_*`), colpo in corso (-1..1), verso
+	## della figura (`SmoothMotion.FACING_*`) e se sta dormendo fuori casa.
+	var tools: PackedByteArray = PackedByteArray()
+	var swings: PackedFloat32Array = PackedFloat32Array()
+	var facings: PackedInt32Array = PackedInt32Array()
+	var sleepy: PackedByteArray = PackedByteArray()
 	## Chi misura il tempo del disegno (facoltativo).
 	var owner_renderer: PeopleRenderer = null
 
@@ -229,6 +264,10 @@ class PersonLayer:
 		bobs.clear()
 		selected.clear()
 		depths.clear()
+		tools.clear()
+		swings.clear()
+		facings.clear()
+		sleepy.clear()
 
 	func is_empty() -> bool:
 		return positions.is_empty()
@@ -266,6 +305,18 @@ class PersonLayer:
 		var chosen: int = selected[a]
 		selected[a] = selected[b]
 		selected[b] = chosen
+		var tool: int = tools[a]
+		tools[a] = tools[b]
+		tools[b] = tool
+		var swing: float = swings[a]
+		swings[a] = swings[b]
+		swings[b] = swing
+		var facing: int = facings[a]
+		facings[a] = facings[b]
+		facings[b] = facing
+		var asleep: int = sleepy[a]
+		sleepy[a] = sleepy[b]
+		sleepy[b] = asleep
 
 	func _draw() -> void:
 		var started: int = Time.get_ticks_usec()
@@ -277,10 +328,99 @@ class PersonLayer:
 			_draw_body(at, scale, bodies[index])
 			draw_circle(at + Vector2(0.0, HEAD_CENTER_Y * scale), HEAD_RADIUS * scale,
 					skins[index])
+			_draw_tool(at, scale, int(tools[index]), swings[index], int(facings[index]))
+			if sleepy[index] != 0:
+				_draw_sleep(at, scale)
 			if selected[index] != 0:
 				_draw_selection(at, scale)
 		if owner_renderer != null:
 			owner_renderer.note_draw_time(Time.get_ticks_usec() - started)
+
+	## L'attrezzo in mano: ascia che si alza e scende, martello, cesto al fianco,
+	## ciocco sulle spalle. Tutto a poligoni e linee, niente immagini.
+	func _draw_tool(at: Vector2, scale: float, tool: int, swing: float, facing: int) -> void:
+		match tool:
+			PeopleRenderer.TOOL_AXE:
+				_draw_axe(at, scale, swing)
+			PeopleRenderer.TOOL_HAMMER:
+				_draw_hammer(at, scale, swing)
+			PeopleRenderer.TOOL_BASKET:
+				_draw_basket(at, scale, facing)
+			PeopleRenderer.TOOL_LOG:
+				_draw_log(at, scale)
+			_:
+				pass
+
+	## Ascia: il manico gira attorno alla mano, la lama è in cima. Il colpo va da
+	## alzata (swing -1) a colpita (swing 1).
+	func _draw_axe(at: Vector2, scale: float, swing: float) -> void:
+		var hand: Vector2 = at + Vector2(3.0, -6.5) * scale
+		var angle: float = -2.2 + 1.5 * (swing * 0.5 + 0.5)
+		var direction: Vector2 = Vector2(cos(angle), sin(angle))
+		var tip: Vector2 = hand + direction * 7.5 * scale
+		draw_line(hand, tip, PeopleRenderer.TOOL_WOOD_COLOR, 1.4 * scale)
+		var side: Vector2 = Vector2(-direction.y, direction.x)
+		draw_colored_polygon(PackedVector2Array([
+			tip + side * 1.8 * scale,
+			tip - side * 1.8 * scale,
+			tip - side * 1.2 * scale + direction * 2.6 * scale,
+			tip + side * 1.2 * scale + direction * 2.6 * scale,
+		]), PeopleRenderer.TOOL_IRON_COLOR)
+
+	## Martello: manico corto e testa quadrata, con lo stesso movimento dell'ascia.
+	func _draw_hammer(at: Vector2, scale: float, swing: float) -> void:
+		var hand: Vector2 = at + Vector2(3.0, -6.0) * scale
+		var angle: float = -2.0 + 1.2 * (swing * 0.5 + 0.5)
+		var direction: Vector2 = Vector2(cos(angle), sin(angle))
+		var tip: Vector2 = hand + direction * 5.0 * scale
+		draw_line(hand, tip, PeopleRenderer.TOOL_WOOD_COLOR, 1.3 * scale)
+		var side: Vector2 = Vector2(-direction.y, direction.x)
+		draw_colored_polygon(PackedVector2Array([
+			tip + side * 2.0 * scale,
+			tip - side * 2.0 * scale,
+			tip - side * 2.0 * scale + direction * 2.2 * scale,
+			tip + side * 2.0 * scale + direction * 2.2 * scale,
+		]), PeopleRenderer.TOOL_IRON_COLOR)
+
+	## Cesto di vimini al fianco, dal lato in cui si guarda.
+	func _draw_basket(at: Vector2, scale: float, facing: int) -> void:
+		var side: float = -1.0 if facing == SmoothMotion.FACING_WEST \
+				or facing == SmoothMotion.FACING_NORTH else 1.0
+		var center: Vector2 = at + Vector2(4.2 * side, -4.5) * scale
+		draw_colored_polygon(PackedVector2Array([
+			center + Vector2(-2.0, -1.8) * scale,
+			center + Vector2(2.0, -1.8) * scale,
+			center + Vector2(1.5, 1.6) * scale,
+			center + Vector2(-1.5, 1.6) * scale,
+		]), PeopleRenderer.TOOL_BASKET_COLOR)
+
+	## Ciocco sulle spalle: due trapezi di legno appoggiati sopra la testa.
+	func _draw_log(at: Vector2, scale: float) -> void:
+		var left: Vector2 = at + Vector2(-5.5, -11.5) * scale
+		var right: Vector2 = at + Vector2(5.0, -14.5) * scale
+		var thickness: Vector2 = Vector2(-0.6, -2.2) * scale
+		draw_colored_polygon(PackedVector2Array([
+			left, right, right + thickness, left + thickness,
+		]), PeopleRenderer.LOG_COLOR)
+		draw_colored_polygon(PackedVector2Array([
+			left, left + thickness, left + thickness + Vector2(1.2, 0.4) * scale,
+			left + Vector2(1.2, 0.4) * scale,
+		]), PeopleRenderer.LOG_BARK_COLOR)
+
+	## «zzz» di chi dorme fuori casa (per strada o al cantiere): tre Z sempre più
+	## piccole che salgono sopra la testa.
+	func _draw_sleep(at: Vector2, scale: float) -> void:
+		for step: int in range(3):
+			var size: float = (3.4 - 0.6 * float(step)) * scale
+			var origin: Vector2 = at + Vector2(
+					(3.0 + 1.6 * float(step)) * scale,
+					(-16.0 - 3.2 * float(step)) * scale)
+			draw_polyline(PackedVector2Array([
+				origin,
+				origin + Vector2(size, 0.0),
+				origin + Vector2(0.0, size),
+				origin + Vector2(size, size),
+			]), PeopleRenderer.SLEEP_COLOR, maxf(0.6, 0.7 * scale))
 
 	## Corpo a trapezio (spalle un po' più strette dei fianchi) come l'esempio.
 	func _draw_body(at: Vector2, scale: float, color: Color) -> void:
@@ -597,6 +737,7 @@ func setup(life_system: LifeSystem, terrain_system: TerrainSystem,
 	_from_cell = PackedVector2Array()
 	_goal_cell = PackedVector2Array()
 	_walk_phase = PackedFloat32Array()
+	_tool_phase = PackedFloat32Array()
 	# Mondo nuovo o salvataggio appena caricato: nessuna figura deve scivolare
 	# dalla casella che aveva nel mondo di prima.
 	_goal = PackedVector2Array()
@@ -680,6 +821,10 @@ func entries_snapshot() -> Array[Dictionary]:
 				"selected": layer.selected[index] != 0,
 				"bob": layer.bobs[index],
 				"depth": layer.depths[index],
+				"tool": int(layer.tools[index]),
+				"swing": layer.swings[index],
+				"facing": int(layer.facings[index]),
+				"sleepy": layer.sleepy[index] != 0,
 			})
 	return result
 
@@ -758,6 +903,21 @@ func update_people(delta: float) -> void:
 		layer.bobs.append(bob)
 		layer.selected.append(1 if id == selected_id else 0)
 		layer.depths.append(DepthOrder.depth_key(shown.x, shown.y))
+		var tool: int = TOOL_NONE
+		if action_id < ACTION_TOOLS.size():
+			tool = int(ACTION_TOOLS[action_id])
+		if action_id == LifePopulation.ACTION_CHOP and int(population.carried_wood[id]) > 0:
+			tool = TOOL_LOG
+		var swing: float = 0.0
+		if tool == TOOL_AXE or tool == TOOL_HAMMER:
+			# Il colpo va solo mentre il mondo gira: in pausa la foto resta ferma.
+			if delta > 0.0 and not walking and bobbing:
+				_tool_phase[id] = fmod(_tool_phase[id] + delta * TOOL_SWING_SPEED, TAU)
+			swing = sin(_tool_phase[id])
+		layer.tools.append(tool)
+		layer.swings.append(swing)
+		layer.facings.append(_motion.facing_of(id))
+		layer.sleepy.append(1 if action_id == LifePopulation.ACTION_SLEEP else 0)
 		drawn_last_frame += 1
 	for layer: PersonLayer in _layers:
 		layer.sort_by_depth()
@@ -952,6 +1112,7 @@ func _ensure_capacity(total: int) -> void:
 		_goal_cell.append(Vector2(start_x, start_y))
 		_goal.append(Vector2(INF, INF))
 		_walk_phase.append(TAU * TerrainPalette.hash01(id, 0, SALT_WALK_PHASE))
+		_tool_phase.append(TAU * TerrainPalette.hash01(id, 1, SALT_TOOL_PHASE))
 
 ## Rettangolo del mondo che la camera sta guardando; vuoto se non c'è camera.
 func _visible_rect() -> Rect2:

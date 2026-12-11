@@ -6,5 +6,12 @@
   "max_food": 16,
   "initial_food_ratio": 0.6,
   "growth_per_day": [4, 5, 3, 0],
-  "max_grow_radius": 24
+  "max_grow_radius": 24,
+  "wood": {
+    "biome": "foresta",
+    "max_wood": 24,
+    "initial_wood_ratio": 0.75,
+    "growth_per_day": [2, 3, 1, 0],
+    "thin_threshold": 6
+  }
 }

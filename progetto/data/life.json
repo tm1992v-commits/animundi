@@ -13,7 +13,9 @@
     "warehouse_min_distance": 2,
     "warehouse_max_distance": 7,
     "initial_food_stock": 600,
+    "initial_wood_stock": 30,
     "stock_capacity": 2600,
+    "stock_capacity_per_house": 250,
     "house_build_days": 20,
     "narrow_strip_closed_sides": 2,
     "plaza_radius": 1,
@@ -111,5 +113,24 @@
     "distance_penalty_per_cell": 0.006,
     "child_age": 8,
     "idle_radius": 3
+  },
+  "work": {
+    "min_age": 12,
+    "max_age": 68,
+    "chop_weight": 0.85,
+    "build_weight": 1.5,
+    "build_neighbour_factor": 0.4,
+    "build_well_scarcity": 0.35,
+    "chop_floor": 0.35,
+    "wood_carry": 8,
+    "chop_per_tick": 1,
+    "chop_ticks": 6,
+    "build_carry": 6,
+    "build_ticks": 8,
+    "wood_stock_capacity": 400,
+    "wood_per_house": 12,
+    "build_work_per_day": 24,
+    "search_near_radius": 6,
+    "search_far_radius": 16
   }
 }

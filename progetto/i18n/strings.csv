@@ -17,6 +17,9 @@ action_collect,raccogliere,gathering
 action_sleep,dormire,sleeping
 action_socialize,stare insieme,socialising
 action_idle,gironzolare,wandering
+action_chop,tagliare legna,chopping wood
+action_build,costruire,building
+action_carry_wood,portare legna al magazzino,carrying wood to the store
 cause_none,cause naturali,natural causes
 cause_hunger,fame,hunger
 cause_exhaustion,stanchezza,exhaustion
@@ -46,6 +49,7 @@ bio_kill_f,Uccisa da un intervento divino,Killed by a divine intervention
 chron_birth,Nasce %s · %s,%s is born · %s
 chron_couple,%s e %s si uniscono · %s,%s and %s marry · %s
 chron_house,%s costruisce una casa · %s,%s builds a house · %s
+chron_house_help,"La casa di %s è finita, costruita anche da %s · %s","The house of %s is finished, built with %s · %s"
 chron_death,%s muore di %s a %d anni · %s,%s dies of %s at %d years old · %s
 chron_founded,Il villaggio è fondato con %d persone · %s,The village is founded with %d people · %s
 chron_divine_heal,Un intervento divino guarisce %s · %s,A divine intervention heals %s · %s
@@ -114,7 +118,7 @@ power_kill_yes,Sì elimina,Yes kill
 power_cancel,Annulla,Cancel
 hud_title_date,Anno %d · %s · giorno %d · %02d:%02d,Year %d · %s · day %d · %02d:%02d
 hud_compact_date,A%d · %s · g%d · %02d:%02d,Y%d · %s · d%d · %02d:%02d
-hud_stats,%d persone · cibo %d,%d people · food %d
+hud_stats,%d persone · cibo %d · legna %d,%d people · food %d · wood %d
 hud_speed_line,Velocità %s · reale %s · %d FPS,Speed %s · actual %s · %d FPS
 hud_fps,%d FPS,%d FPS
 speed_paused,Pausa,Pause

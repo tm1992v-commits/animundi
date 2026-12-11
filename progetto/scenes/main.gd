@@ -613,8 +613,8 @@ func _season_from(text: String) -> int:
 
 ## Sposta l'orologio all'ora e stagione richieste e ferma il mondo: solo in
 ## modalità foto, così la foto mostra subito il momento giusto e sempre lo
-## stesso stato (la velocità è sempre «Pausa»). L'anno in corso resta quello
-## raggiunto con `--days`.
+## stesso stato (la velocità è sempre «Pausa»). L'anno e il giorno restano quelli
+## raggiunti con `--days`.
 func _apply_photo_time() -> void:
 	if _screenshot_path.is_empty():
 		return
@@ -622,8 +622,10 @@ func _apply_photo_time() -> void:
 	var clock: WorldClock = runner.world.clock
 	var season: int = _start_season if _start_season != NO_VALUE else clock.season()
 	var hour: int = _start_hour if _start_hour != NO_VALUE else clock.hour()
+	# il giorno raggiunto con `--days` resta (prima si tornava al giorno 1 della stagione)
+	var day: int = clock.day_of_season()
 	clock.tick = clock.year() * WorldClock.TICKS_PER_YEAR + season * WorldClock.TICKS_PER_SEASON \
-			+ hour * WorldClock.TICKS_PER_HOUR
+			+ day * WorldClock.TICKS_PER_DAY + hour * WorldClock.TICKS_PER_HOUR
 
 # --- prova del movimento fluido ----------------------------------------------
 

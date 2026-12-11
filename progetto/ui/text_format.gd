@@ -20,7 +20,7 @@ const BIOME_KEYS: PackedStringArray = [
 ]
 const ACTION_KEYS: PackedStringArray = [
 	"action_none", "action_eat", "action_collect", "action_sleep", "action_socialize",
-	"action_idle",
+	"action_idle", "action_chop", "action_build",
 ]
 const CAUSE_KEYS: PackedStringArray = [
 	"cause_none", "cause_hunger", "cause_exhaustion", "cause_old_age", "cause_illness",
@@ -77,7 +77,7 @@ const ALL_KEYS: PackedStringArray = [
 	"biome_water", "biome_sand", "biome_grass", "biome_forest", "biome_hill",
 	"biome_rock", "biome_snow", "biome_unknown",
 	"action_none", "action_eat", "action_collect", "action_sleep", "action_socialize",
-	"action_idle",
+	"action_idle", "action_chop", "action_build", "action_carry_wood",
 	"cause_none", "cause_hunger", "cause_exhaustion", "cause_old_age", "cause_illness",
 	"cause_divine",
 	"sex_male", "sex_female",
@@ -86,7 +86,8 @@ const ALL_KEYS: PackedStringArray = [
 	"bio_couple_m", "bio_couple_f", "bio_child_m", "bio_child_f", "bio_house",
 	"bio_died_m", "bio_died_f", "bio_heal_m", "bio_heal_f", "bio_harm_m", "bio_harm_f",
 	"bio_kill_m", "bio_kill_f",
-	"chron_birth", "chron_couple", "chron_house", "chron_death", "chron_founded",
+	"chron_birth", "chron_couple", "chron_house", "chron_house_help", "chron_death",
+	"chron_founded",
 	"chron_divine_heal", "chron_divine_harm", "chron_divine_kill",
 	"chron_forgotten_heal", "chron_forgotten_harm",
 	"chron_place_born_sacred_near", "chron_place_born_sacred_far",
@@ -274,8 +275,16 @@ static func event_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 			args = [person_name_cached(life, subject, cache),
 					person_name_cached(life, partner, cache), date]
 		"house_built":
-			key = "chron_house"
-			args = [person_name_cached(life, subject, cache), date]
+			var helper: int = int(data.get("helper", -1))
+			var helper_name: String = ""
+			if helper >= 0:
+				helper_name = person_name_cached(life, helper, cache)
+			if helper_name.is_empty():
+				key = "chron_house"
+				args = [person_name_cached(life, subject, cache), date]
+			else:
+				key = "chron_house_help"
+				args = [person_name_cached(life, subject, cache), helper_name, date]
 		"death":
 			key = "chron_death"
 			args = [person_name_cached(life, subject, cache),

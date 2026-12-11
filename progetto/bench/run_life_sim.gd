@@ -43,10 +43,12 @@ func _run() -> int:
 	print("# seme %d, %d anni, mappa %dx%d, fondazione in %d,%d"
 			% [seed_value, years, terrain.map.size, terrain.map.size,
 			life.village.plaza.x, life.village.plaza.y])
-	print("anno;vivi;nascite;fame;sfinimento;vecchiaia;malattia;divino;coppie;case;cibo;cibo_min;cibo_max;ricerche;ms_anno;cantieri;senza_casa;rifiutati")
+	print("anno;vivi;nascite;fame;sfinimento;vecchiaia;malattia;divino;coppie;case;cibo;cibo_min;cibo_max;ricerche;ms_anno;cantieri;senza_casa;rifiutati;legna;tagli;lavoro_cantiere")
 	var previous: Dictionary = life.stats()
 	var previous_searches: int = life.path_searches
 	var previous_refused: int = life.house_spot_failures
+	var previous_chopped: int = nature.chopped_total
+	var previous_work: int = life.build_work_done
 	var total_searches: int = 0
 	var total_started: int = Time.get_ticks_usec()
 	for year: int in range(1, years + 1):
@@ -81,6 +83,13 @@ func _run() -> int:
 		row.append(str(_couples_without_house(life)))
 		row.append(str(life.house_spot_failures - previous_refused))
 		previous_refused = life.house_spot_failures
+		# Colonne nuove del 7e, in fondo: legna in magazzino, legna tagliata
+		# nell'anno e tick di lavoro passati sui cantieri nell'anno.
+		row.append(str(life.village.wood_stock))
+		row.append(str(nature.chopped_total - previous_chopped))
+		previous_chopped = nature.chopped_total
+		row.append(str(life.build_work_done - previous_work))
+		previous_work = life.build_work_done
 		print(";".join(row))
 		previous = current
 	var total_ms: float = float(Time.get_ticks_usec() - total_started) / 1000.0
