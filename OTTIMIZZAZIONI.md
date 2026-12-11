@@ -27,3 +27,10 @@ measurement. [DATO]/[MEASURED] = misurato · measured; [STIMA]/[ESTIMATE] = da m
 | R6 | Autunno meno arancione uniforme | Less uniformly orange autumn | da fare · to do |
 | R7 | Passaggio morbido dei colori tra stagioni | Smooth colour transition between seasons | da fare · to do |
 | R8 | **Gioco in italiano e inglese** (scelta nel menu, predefinita dalla lingua del sistema) | **Game in Italian and English** (menu choice, default from system language) | in corso · in progress (4c) |
+| R9 | Piante nello stile approvato (`esempi/esempio_piante.png`), disegnate nella mesh dei chunk | Plants in the approved style, drawn inside chunk meshes | in corso · in progress (4c) |
+
+## Obiettivo Raspberry · Raspberry target
+Regola fissa / Fixed rule: niente nodi per persona, pianta o albero; disegno solo di ciò che è sullo schermo; nessun
+lavoro per fotogramma su ciò che non si muove; tetto di 8 ms per la simulazione. Prima prova vera su Pi 4/5 appena
+c'è il villaggio. · No node per person/plant/tree; draw only what is on screen; no per-frame work for static things;
+8 ms simulation cap. First real Pi 4/5 test once the village exists.

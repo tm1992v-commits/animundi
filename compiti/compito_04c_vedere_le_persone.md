@@ -52,6 +52,20 @@ ombra, cervi: stesso stile).
    alla casella; i poteri mandano il comando giusto; la ricostruzione graduale delle stagioni finisce entro
    `ceil(16/2)` fotogrammi e non cambia lo stato del mondo.
 
+## Piante (stile approvato da Carmelo 11/12: `../esempi/esempio_piante.py` e `.png`)
+Cespugli di bacche e alberi da frutto come nell'esempio, nelle 4 stagioni (fiori in primavera, frutti in estate,
+pochi in autunno, spogli con neve in inverno); una pianta senza cibo non mostra frutti.
+
+## Carico leggero (obbligatorio: il gioco deve girare su Raspberry Pi)
+- Le piante si disegnano **dentro la mesh del loro chunk** (come gli alberi del terreno), non come nodi: si ridisegna
+  un chunk solo quando cambia la stagione o il cibo di una sua pianta passa da «con frutti» a «senza» (chunk sporco),
+  al massimo 2 chunk per fotogramma.
+- Case, piazza e magazzino: anche loro statici, ridisegnati solo quando cambiano.
+- Persone: un solo disegno per tutte (MultiMesh o un `_draw`), e **solo quelle dentro lo schermo**; nessun nodo per persona.
+- Nessun lavoro a ogni fotogramma per ciò che non si muove.
+- Misura nel rapporto (script in `/tmp/`, scena a 1000x per 20 s, con persone): FPS medi, fotogrammi oltre 33 ms,
+  ms medi del disegno delle persone. Confronta con la misura senza persone di prima (56 FPS, 6 scatti).
+
 ## Vincoli
 Scrivi solo in `render/`, `ui/`, `scenes/`, `i18n/`, `tests/test_people_ui.gd`, `project.godot` (solo
 localizzazione). Non toccare `sim/`, `data/`, `bench/` (se serve una funzione in `sim/life`, scrivilo nel rapporto e

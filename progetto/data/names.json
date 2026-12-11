@@ -1,0 +1,17 @@
+{
+  "two_stem_chance": 0.7,
+  "stems": [
+    "ar", "bel", "ca", "do", "el", "fa", "gi", "lu", "mar", "ne",
+    "or", "pe", "ri", "sa", "to", "va", "zo", "mi", "tan", "le",
+    "ni", "ro", "vi", "gra", "sto", "an", "sil", "bran", "cor", "dal",
+    "fen", "gal", "lor", "mer", "nor", "per", "ser", "tor", "val", "zen"
+  ],
+  "male_endings": ["o", "io", "ano", "ino", "ardo", "ello", "one", "ilo", "eno"],
+  "female_endings": ["a", "ia", "ina", "ella", "etta", "ora", "iva", "ana", "ena"],
+  "surnames": [
+    "Verdesi", "Montacchi", "Fiumani", "Sassoli", "Terraghi", "Nocelli",
+    "Pratini", "Cembrani", "Salveti", "Falchetti", "Cordami", "Rivani",
+    "Boscardi", "Vignoli", "Pietrasi", "Fontari", "Collazzi", "Rivoreti",
+    "Castagni", "Lupetti", "Merlanti", "Selveggi", "Tramonti", "Vallesi"
+  ]
+}
