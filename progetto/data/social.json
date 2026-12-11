@@ -1,0 +1,40 @@
+{
+	"step_days": 30,
+	"max_relations": 24,
+	"max_places": 4,
+	"block_size": 8,
+	"interaction_max": 10,
+	"family_start": 20,
+	"family_interaction": 5,
+	"partner_romance": 30,
+	"passive_chance": 0.05,
+	"attraction": {
+		"romance": 10,
+		"romantic_compatibility": 5
+	},
+	"adult_age_min": 16,
+	"adult_age_max": 55,
+	"labels": {
+		"friend": 10,
+		"good_friend": 30,
+		"best_friend": 40,
+		"dislike": -10,
+		"rival": -30,
+		"enemy": -40
+	},
+	"trait_rules": [
+		{"trait": "gullible", "reputation": 5, "compatibility": 3},
+		{"trait": "flirtatious", "romance": 30, "romantic_compatibility": 4},
+		{"trait": "loyal", "compatibility": 3},
+		{"trait": "traitorous", "reputation": -5, "compatibility": -5, "romantic_compatibility": -3},
+		{"trait": "introverted", "reputation": -2},
+		{"trait": "extroverted", "reputation": 4, "compatibility": 3},
+		{"trait": "compassionate", "reputation": 5, "compatibility": 4},
+		{"trait": "callous", "reputation": -10, "compatibility": -3},
+		{"trait": "adventurous", "compatibility": 2},
+		{"trait": "cautious", "compatibility": -2},
+		{"trait": "charismatic", "reputation": 15},
+		{"trait": "awkward", "reputation": -2},
+		{"trait": "friendly", "reputation": 20}
+	]
+}

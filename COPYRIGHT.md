@@ -38,7 +38,7 @@ Il nome «Animundi» e l'icona non sono concessi come marchio: chi pubblica una 
 | RPG Audio (52 suoni: passi, porte, monete, metallo) | `strumenti/audio/sorgenti/kenney/kenney_rpg-audio.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/rpg-audio |
 | Music Jingles (86 brevi motivi musicali) | `strumenti/audio/sorgenti/kenney/kenney_music-jingles.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/music-jingles |
 | Tabella dei tratti di carattere e logica di estrazione (frequenze, conflitti), tradotte in GDScript | `progetto/sim/persona/persona_system.gd`, `progetto/data/persona.json` | Shi Johnson-Bey (Neighborly) | MIT (testo sotto) | https://github.com/ShiJbey/neighborly |
-| Soglie e regole dei rapporti (amico, migliore amico, ecc.), per il blocco «social» in arrivo | `progetto/sim/social/` (dal compito S1b) | Shi Johnson-Bey e contributori (TDRS) | MIT (testo sotto) | https://github.com/ShiJbey/tdrs |
+| Soglie e regole dei rapporti (amico, migliore amico, ecc.), e regole del blocco «social» (passo passivo, incontri, modificatori dei tratti) da Neighborly | `progetto/sim/social/social_system.gd`, `progetto/data/social.json` | Shi Johnson-Bey e contributori (TDRS) | MIT (testo sotto) | https://github.com/ShiJbey/tdrs |
 
 Ogni pezzo preso da altri progetti va elencato qui con autore, link e licenza
 (solo licenze compatibili con AGPL-3.0: AGPL-3.0, GPL-3.0 (sezione 13), GPL-2.0-or-later, LGPL-3.0, MPL-2.0, MIT, BSD,

@@ -40,6 +40,8 @@ func _run() -> int:
 	life.generate(world)
 	var persona: PersonaSystem = PersonaSystem.new()
 	world.add_system(persona)
+	var social: SocialSystem = SocialSystem.new()
+	world.add_system(social)
 	print("# seme %d, %d anni, mappa %dx%d, fondazione in %d,%d"
 			% [seed_value, years, terrain.map.size, terrain.map.size,
 			life.village.plaza.x, life.village.plaza.y])
@@ -85,8 +87,42 @@ func _run() -> int:
 		previous = current
 	var total_ms: float = float(Time.get_ticks_usec() - total_started) / 1000.0
 	_print_summary(world, life, total_ms, years)
+	_print_social(social, life)
 	_print_path_cost(life, terrain, nature, total_searches, years)
 	return 0
+
+## Quanti rapporti non sono reciproci nel sentimento: A pensa bene di B
+## (reputazione almeno 10) mentre B pensa male di A (sotto zero).
+func _non_reciprocal(social: SocialSystem, life: LifeSystem) -> int:
+	var total: int = 0
+	for person: int in life.alive_ids():
+		for row: Dictionary in social.relations_of(person):
+			var other: int = int(row["other"])
+			if other <= person:
+				continue
+			var mine: int = int(row["reputation"])
+			var theirs: int = social.opinion(other, person)
+			if (mine >= 10 and theirs < 0) or (theirs >= 10 and mine < 0):
+				total += 1
+	return total
+
+## Riga di statistiche sociali: rapporti, quante etichette, incontri, passi
+## passivi applicati, eventi scritti e opinione media.
+func _print_social(social: SocialSystem, life: LifeSystem) -> void:
+	var stats: Dictionary = social.stats()
+	var labels: Dictionary = stats["labels"]
+	print("# social: %d rapporti fra %d persone, incontri %d, passi %d, eventi %d, opinione media %.1f, luoghi %d, non reciproci %d | nemici %d, rivali %d, antipatie %d, conoscenti %d, amici %d, buoni amici %d, migliori amici %d, parenti %d"
+			% [int(stats["relations"]), int(stats["people"]), int(stats["meetings"]),
+			int(stats["passive_steps"]), int(stats["changes"]), float(stats["average_opinion"]),
+			int(stats["places"]), _non_reciprocal(social, life),
+			int(labels.get(SocialSystem.LABEL_ENEMY, 0)),
+			int(labels.get(SocialSystem.LABEL_RIVAL, 0)),
+			int(labels.get(SocialSystem.LABEL_DISLIKE, 0)),
+			int(labels.get(SocialSystem.LABEL_ACQUAINTANCE, 0)),
+			int(labels.get(SocialSystem.LABEL_FRIEND, 0)),
+			int(labels.get(SocialSystem.LABEL_GOOD_FRIEND, 0)),
+			int(labels.get(SocialSystem.LABEL_BEST_FRIEND, 0)),
+			int(stats["families"])])
 
 ## Quante coppie vive non hanno ancora una casa (abitano con i genitori).
 func _couples_without_house(life: LifeSystem) -> int:
