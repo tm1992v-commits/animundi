@@ -6,22 +6,32 @@ extends Node2D
 ## natura — ognuna con un ArrayMesh fatto di triangoli colorati ai vertici.
 ##
 ## Perché due mesh: rifare il terreno di un chunk costa una quindicina di
-## millisecondi (1024 caselle), le sue piante meno di uno. Il cibo di una pianta
+## millisecondi (1024 caselle), le sue piante uno o due. Il cibo di una pianta
 ## cambia spesso (qualcuno raccoglie), quindi la mesh delle piante si rifà da
-## sola; il terreno si rifà solo quando cambia davvero il terreno o la stagione.
+## sola; il terreno si rifà solo quando cambia davvero il terreno.
 ## In nessun caso si crea un nodo per pianta.
+##
+## **Il cambio di stagione non ridisegna il terreno.** Le mesh delle quattro
+## stagioni di ogni chunk si costruiscono una volta sola subito dopo l'avvio (o
+## dopo «nuovo mondo»), distribuite nei fotogrammi entro `WORK_BUDGET_USEC` di
+## lavoro per fotogramma, e restano nella cache. Al cambio di stagione si scambia
+## soltanto il riferimento (`mesh_instance.mesh = ...`), che non costa niente.
+## La memoria in più è quella dichiarata da `cache_bytes()`: quattro mesh di
+## terreno per chunk invece di una.
+##
+## Anche le piante hanno le mesh delle quattro stagioni in cache: al cambio di
+## stagione si scambiano come quelle del terreno. Quando il cibo di una pianta
+## compare o sparisce si rifà solo la mesh di quel chunk (1,4 ms) e le altre
+## stagioni di quel chunk tornano in coda di preparazione.
+##
+## Un comando divino che cambia il terreno invalida la cache di quel solo chunk:
+## la stagione corrente si rifà subito, le altre tre tornano in coda di
+## preparazione.
 ##
 ## Legge soltanto la mappa, l'orologio e i dati della natura: non cambia lo
 ## stato della simulazione e non tocca mai `world.rng`. Le decorazioni si
 ## scelgono con un hash puro della casella, quindi sono identiche a ogni
 ## esecuzione.
-##
-## Non si ridisegna mai per niente: ogni fotogramma si rifanno soltanto i chunk
-## che il terreno dichiara cambiati e quelli che contengono una pianta il cui
-## cibo è passato da «c'è» a «non c'è» (o viceversa). Al cambio di stagione tutti
-## i chunk hanno colori nuovi, quindi si rifanno **al massimo due per
-## fotogramma**, prima quelli che si vedono: il gioco non si blocca per un
-## attimo solo.
 ##
 ## L'ordine di profondità viene da `DepthOrder`: il chunk più avanti (x + y più
 ## grande) si disegna dopo, quindi sta sopra.
@@ -67,8 +77,22 @@ const GLINT_THICKNESS: float = 1.5
 const SNOW_INSET: float = 0.3
 ## Nella chioma l'hash sceglie la seconda tinta sopra questa soglia.
 const LEAF_ALTERNATE_FROM: float = 0.6
-## Quanti chunk si rifanno al massimo in un fotogramma al cambio di stagione.
-const MAX_CHUNKS_PER_FRAME: int = 2
+## Stagioni di cui si tiene pronta la mesh di ogni chunk.
+const SEASON_COUNT: int = TerrainPalette.SEASON_COUNT
+## Fette diagonali in cui si spezza la costruzione di una mesh di terreno: ogni
+## fetta è una superficie della stessa mesh, così il lavoro si divide in pezzi
+## piccoli e nessun fotogramma paga un chunk intero.
+const SLICES_PER_CHUNK: int = 4
+## Lavoro massimo per fotogramma fra ricostruzioni e preparazione delle mesh,
+## in microsecondi (un lavoro alla volta può sforarlo di poco).
+const WORK_BUDGET_USEC: int = 8000
+## Chunk il cui terreno si rifà per intero in un fotogramma dopo un comando
+## divino (il comando è raro e non deve aspettare).
+const MAX_EDITS_PER_FRAME: int = 1
+## Chunk a cui si scambia la mesh in un fotogramma al cambio di stagione.
+const MAX_SWAPS_PER_FRAME: int = 4
+## Byte di una mesh per vertice: vertice (2 float) e colore (4 float a 8 bit).
+const BYTES_PER_VERTEX: int = 8 + 4
 
 ## Il terreno da disegnare (solo letto).
 var terrain: TerrainSystem = null
@@ -77,22 +101,38 @@ var terrain: TerrainSystem = null
 var clock: WorldClock = null
 ## La natura del mondo: fornisce le piante da disegnare nelle mesh (solo letto).
 var nature: NatureSystem = null
-## Camera che guarda il mondo: serve a rifare prima i chunk che si vedono.
+## Camera che guarda il mondo: serve a scegliere prima i chunk che si vedono.
 var camera: Camera2D = null
-## Stagione con cui sono state costruite le mesh attuali.
+## Stagione con cui sono disegnate le mesh attuali.
 var season: int = TerrainPalette.SEASON_SPRING
-## Chunk ricostruiti nell'ultimo fotogramma (per i test e per misurare il costo).
+## Chunk la cui mesh è stata ricostruita nell'ultimo fotogramma (per i test e per
+## misurare il costo): un comando sul terreno o il cibo delle piante cambiato.
 var rebuilt_chunks_last_frame: int = 0
+## Chunk a cui nell'ultimo fotogramma si è scambiata la mesh preparata (cambio di
+## stagione): è questo il lavoro che una volta era una ricostruzione.
+var swapped_chunks_last_frame: int = 0
 
+## Un MeshInstance2D per chunk per il terreno e uno per le piante.
 var _meshes: Array[MeshInstance2D] = []
-## Una mesh per chunk per le sole piante (si rifà spesso e costa poco).
 var _plant_meshes: Array[MeshInstance2D] = []
 var _chunk_count: int = 0
 var _built_season: int = -1
-## Chunk da rifare per intero (terreno e piante), in ordine di disegno.
-var _pending: PackedInt32Array = PackedInt32Array()
-## Chunk di cui rifare solo la mesh delle piante.
-var _pending_plants: PackedInt32Array = PackedInt32Array()
+## Cache: indice `chunk * SEASON_COUNT + stagione`; 1 se la mesh è pronta.
+var _terrain_cache: Array[ArrayMesh] = []
+var _plant_cache: Array[ArrayMesh] = []
+var _terrain_ready: PackedByteArray = PackedByteArray()
+var _plant_ready: PackedByteArray = PackedByteArray()
+## Fette già costruite della mesh che si sta preparando.
+var _slices_done: PackedByteArray = PackedByteArray()
+## Coda della preparazione (indici della cache): prima le piante (costa poco),
+## poi il terreno una fetta per volta.
+var _plant_prepare: Array[int] = []
+var _prepare: Array[int] = []
+## Chunk da rifare subito: terreno (comando divino) e sole piante (cibo).
+var _pending_edits: Array[int] = []
+var _pending_plants: Array[int] = []
+## Chunk a cui scambiare la mesh al cambio di stagione, in ordine di disegno.
+var _pending_swaps: Array[int] = []
 ## Casella -> indice della pianta, e chunk -> indici delle sue piante.
 var _plant_cell: Dictionary = {}
 var _plants_by_chunk: Dictionary = {}
@@ -101,6 +141,9 @@ var _plant_has_food: PackedByteArray = PackedByteArray()
 var _plant_count_seen: int = -1
 ## Ultimo tick controllato: se il mondo non è avanzato le piante non cambiano.
 var _last_tick: int = -1
+## Chunk già contati come ricostruiti in questo fotogramma (per non contare due
+## volte lo stesso chunk quando si rifanno terreno e piante).
+var _rebuilt_chunks: Dictionary = {}
 
 ## Aggancia il terreno da disegnare e prepara i nodi mesh di ogni chunk.
 @warning_ignore("integer_division")
@@ -113,16 +156,36 @@ func setup(terrain_system: TerrainSystem) -> void:
 		mesh_instance.free()
 	_plant_meshes.clear()
 	_chunk_count = 0
-	_pending = PackedInt32Array()
-	_pending_plants = PackedInt32Array()
+	_built_season = -1
+	_last_tick = -1
+	rebuilt_chunks_last_frame = 0
+	swapped_chunks_last_frame = 0
+	_terrain_cache.clear()
+	_plant_cache.clear()
+	_terrain_ready = PackedByteArray()
+	_plant_ready = PackedByteArray()
+	_slices_done = PackedByteArray()
+	_plant_prepare.clear()
+	_prepare.clear()
+	_pending_edits.clear()
+	_pending_plants.clear()
+	_pending_swaps.clear()
 	_plant_cell.clear()
 	_plants_by_chunk.clear()
 	_plant_has_food = PackedByteArray()
 	_plant_count_seen = -1
-	_last_tick = -1
 	if terrain != null and terrain.map != null:
 		_chunk_count = terrain.map.chunk_count()
 		var per_side: int = terrain.map.chunks_per_side()
+		var slots: int = _chunk_count * SEASON_COUNT
+		_terrain_cache.resize(slots)
+		_plant_cache.resize(slots)
+		_terrain_ready.resize(slots)
+		_terrain_ready.fill(0)
+		_plant_ready.resize(slots)
+		_plant_ready.fill(0)
+		_slices_done.resize(slots)
+		_slices_done.fill(0)
 		for chunk: int in range(_chunk_count):
 			var origin: Vector2i = terrain.map.chunk_origin(chunk)
 			var mesh_instance: MeshInstance2D = MeshInstance2D.new()
@@ -137,26 +200,37 @@ func setup(terrain_system: TerrainSystem) -> void:
 			add_child(plant_mesh)
 			_plant_meshes.append(plant_mesh)
 	season = _current_season()
-	_built_season = -1
 	_rebuild_plant_index()
 
 func _process(_delta: float) -> void:
 	rebuilt_chunks_last_frame = 0
+	swapped_chunks_last_frame = 0
+	_rebuilt_chunks.clear()
 	if terrain == null or terrain.map == null:
 		return
 	var current: int = _current_season()
 	if _built_season < 0:
-		# Primo disegno (o mondo nuovo): si costruisce tutto subito, come prima.
+		# Primo disegno (o mondo nuovo): la stagione corrente si costruisce
+		# subito come prima (l'avvio lento è la voce O2 di `OTTIMIZZAZIONI.md`),
+		# le altre tre si preparano nei fotogrammi seguenti.
 		season = current
 		_built_season = current
 		_rebuild_everything_now()
+		_prepare_all_seasons()
 		return
 	if current != _built_season:
+		# Stagione nuova: niente da ricostruire, c'è solo da scambiare le mesh
+		# già pronte (poche per fotogramma, prima quelle che si vedono).
 		season = current
 		_built_season = current
-		_start_full_rebuild()
+		_start_swap()
 	_collect_changes()
-	_rebuild_pending()
+	_swap_pending()
+	# Un solo preventivo di tempo per fotogramma: ricostruzioni (poche) e
+	# preparazione (tanta) si dividono lo stesso tetto di lavoro.
+	var deadline: int = Time.get_ticks_usec() + WORK_BUDGET_USEC
+	_rebuild_pending(deadline)
+	_prepare_pending(deadline)
 
 ## Rettangolo del mondo che contiene tutta l'isola disegnata (cime comprese).
 func world_bounds() -> Rect2:
@@ -219,8 +293,11 @@ func build_chunk_arrays(chunk: int, season_id: int) -> Array:
 	return [vertices, colors]
 
 ## Vertici e colori del terreno del chunk (decorazioni comprese), in coordinate
-## locali al chunk.
-func build_terrain_arrays(chunk: int, season_id: int) -> Array:
+## locali al chunk. `first_diagonal` e `last_diagonal` scelgono una fetta: le
+## caselle si disegnano in diagonale (dal fondo verso lo spettatore), quindi una
+## fetta è un pezzo di chunk che si può costruire da solo.
+func build_terrain_arrays(chunk: int, season_id: int, first_diagonal: int = 0,
+		last_diagonal: int = -1) -> Array:
 	var vertices: Array[Vector2] = []
 	var colors: Array[Color] = []
 	if terrain != null and terrain.map != null:
@@ -230,8 +307,13 @@ func build_terrain_arrays(chunk: int, season_id: int) -> Array:
 			var width: int = mini(map.chunk_size, map.size - origin.x)
 			var height_cells: int = mini(map.chunk_size, map.size - origin.y)
 			var origin_screen: Vector2 = Iso.tile_to_screen(float(origin.x), float(origin.y), 0.0)
+			var diagonal_count: int = width + height_cells - 1
+			var from_diagonal: int = clampi(first_diagonal, 0, diagonal_count)
+			var to_diagonal: int = diagonal_count
+			if last_diagonal >= 0:
+				to_diagonal = clampi(last_diagonal, 0, diagonal_count)
 			# Dal fondo verso lo spettatore: prima le caselle con x + y piccolo.
-			for diagonal: int in range(width + height_cells - 1):
+			for diagonal: int in range(from_diagonal, to_diagonal):
 				for local_x: int in range(width):
 					var local_y: int = diagonal - local_x
 					if local_y < 0 or local_y >= height_cells:
@@ -406,28 +488,127 @@ func _current_season() -> int:
 		return season
 	return clock.season()
 
+# --- cache delle mesh: indice e stato ---------------------------------------
+
+## Indice nella cache del chunk in una stagione.
+@warning_ignore("integer_division")
+static func cache_index(chunk: int, season_id: int) -> int:
+	return chunk * SEASON_COUNT + season_id
+
+## Indice della cache -> chunk che contiene quella mesh.
+@warning_ignore("integer_division")
+static func chunk_of_index(index: int) -> int:
+	return index / SEASON_COUNT
+
+## Indice della cache -> stagione di quella mesh.
+static func season_of_index(index: int) -> int:
+	return index % SEASON_COUNT
+
+## Vero se la mesh del terreno di quel chunk in quella stagione è pronta.
+func is_terrain_ready(chunk: int, season_id: int) -> bool:
+	var index: int = cache_index(chunk, season_id)
+	if index < 0 or index >= _terrain_ready.size():
+		return false
+	return _terrain_ready[index] == 1
+
+## Vero se la mesh delle piante di quel chunk in quella stagione è pronta.
+func is_plants_ready(chunk: int, season_id: int) -> bool:
+	var index: int = cache_index(chunk, season_id)
+	if index < 0 or index >= _plant_ready.size():
+		return false
+	return _plant_ready[index] == 1
+
+## Mesh del terreno in cache (null se non pronta o se il chunk è vuoto).
+func cached_terrain_mesh(chunk: int, season_id: int) -> ArrayMesh:
+	var index: int = cache_index(chunk, season_id)
+	if index < 0 or index >= _terrain_cache.size():
+		return null
+	return _terrain_cache[index]
+
+## Mesh delle piante in cache (null se non pronta o se il chunk non ne ha).
+func cached_plant_mesh(chunk: int, season_id: int) -> ArrayMesh:
+	var index: int = cache_index(chunk, season_id)
+	if index < 0 or index >= _plant_cache.size():
+		return null
+	return _plant_cache[index]
+
+## Mesh che il chunk sta disegnando adesso (null se non ne ha).
+func shown_terrain_mesh(chunk: int) -> ArrayMesh:
+	if chunk < 0 or chunk >= _meshes.size():
+		return null
+	return _meshes[chunk].mesh as ArrayMesh
+
+## Mesh delle piante che il chunk sta disegnando adesso (null se non ne ha).
+func shown_plant_mesh(chunk: int) -> ArrayMesh:
+	if chunk < 0 or chunk >= _plant_meshes.size():
+		return null
+	return _plant_meshes[chunk].mesh as ArrayMesh
+
+## Quante mesh restano da preparare (terreno e piante).
+func pending_preparations() -> int:
+	return _prepare.size() + _plant_prepare.size()
+
+## Vertici di tutte le mesh di terreno in cache: serve a stimare la memoria.
+func cached_terrain_vertices() -> int:
+	var total: int = 0
+	for mesh: ArrayMesh in _terrain_cache:
+		total += _mesh_vertex_count(mesh)
+	return total
+
+## Vertici di tutte le mesh di piante in cache.
+func cached_plant_vertices() -> int:
+	var total: int = 0
+	for mesh: ArrayMesh in _plant_cache:
+		total += _mesh_vertex_count(mesh)
+	return total
+
+## Memoria occupata dalle mesh in cache (vertici e colori), in byte.
+func cache_bytes() -> int:
+	return (cached_terrain_vertices() + cached_plant_vertices()) * BYTES_PER_VERTEX
+
+## Prepara subito tutte le mesh che mancano, senza badget di tempo: serve ai
+## test e a chi vuole misurare il costo intero (il gioco usa `_prepare_pending`).
+func prepare_all_now() -> void:
+	while not _plant_prepare.is_empty():
+		var plant_index: int = _plant_prepare.pop_front()
+		if _plant_ready[plant_index] == 0:
+			_build_plant_mesh(plant_index)
+	while not _prepare.is_empty():
+		var index: int = _prepare.pop_front()
+		if _terrain_ready[index] == 1:
+			continue
+		while not _build_terrain_slice(index):
+			pass
+		_finish_terrain(index)
+
 # --- ricostruzione dei chunk -------------------------------------------------
 
-## Primo disegno o mondo nuovo: tutti i chunk in un colpo (l'avvio lento è la
-## voce O2 di `OTTIMIZZAZIONI.md`, non questa).
+## Primo disegno o mondo nuovo: la stagione corrente in un colpo (l'avvio lento
+## è la voce O2 di `OTTIMIZZAZIONI.md`, non questa), le piante comprese.
 func _rebuild_everything_now() -> void:
-	_pending = PackedInt32Array()
-	_pending_plants = PackedInt32Array()
 	var _dropped: PackedInt32Array = terrain.take_dirty_chunks()
 	for chunk: int in range(_chunk_count):
-		_rebuild_chunk(chunk)
-		rebuilt_chunks_last_frame += 1
+		_invalidate_terrain(chunk)
+		_invalidate_plants(chunk)
+		_build_terrain_now(cache_index(chunk, season))
+		_build_plant_mesh(cache_index(chunk, season))
+		_count_rebuilt(chunk)
 
-## Stagione nuova: si rifà tutto, ma due chunk per fotogramma e prima quelli
-## che si vedono.
-func _start_full_rebuild() -> void:
-	_pending = PackedInt32Array()
-	_pending_plants = PackedInt32Array()
-	var _dropped: PackedInt32Array = terrain.take_dirty_chunks()
-	_pending = _visible_first_order()
+## Mette in coda la preparazione delle altre tre stagioni: prima la stagione che
+## arriverà per prima, e per ognuna i chunk che si vedono.
+func _prepare_all_seasons() -> void:
+	var order: PackedInt32Array = _visible_first_order()
+	for offset: int in range(1, SEASON_COUNT):
+		var season_id: int = (season + offset) % SEASON_COUNT
+		for chunk: int in order:
+			_enqueue_prepare(cache_index(chunk, season_id))
+			_enqueue_plant_prepare(cache_index(chunk, season_id))
+	for chunk: int in order:
+		_enqueue_prepare(cache_index(chunk, season))
+		_enqueue_plant_prepare(cache_index(chunk, season))
 
-## Ordine di ricostruzione: prima i chunk che si vedono (dal centro della vista
-## in fuori), poi gli altri dal più lontano.
+## Ordine di lavoro: prima i chunk che si vedono (dal centro della vista in
+## fuori), poi gli altri in ordine.
 func _visible_first_order() -> PackedInt32Array:
 	var visible: PackedInt32Array = visible_chunks()
 	var order: Array[int] = []
@@ -444,11 +625,39 @@ func _visible_first_order() -> PackedInt32Array:
 	for chunk: int in range(_chunk_count):
 		if not visible.has(chunk):
 			order.append(chunk)
-	var result: PackedInt32Array = PackedInt32Array()
-	result.resize(order.size())
-	for i: int in range(order.size()):
-		result[i] = order[i]
-	return result
+	return PackedInt32Array(order)
+
+## Stagione nuova: si scambiano le mesh già pronte, qualche chunk per
+## fotogramma, prima quelli che si vedono.
+func _start_swap() -> void:
+	var _dropped: PackedInt32Array = terrain.take_dirty_chunks()
+	_pending_swaps.clear()
+	var order: PackedInt32Array = _visible_first_order()
+	for chunk: int in order:
+		_pending_swaps.append(chunk)
+
+## Scambia al massimo MAX_SWAPS_PER_FRAME mesh: nessun vertice da ricalcolare.
+func _swap_pending() -> void:
+	var done: int = 0
+	while done < MAX_SWAPS_PER_FRAME and not _pending_swaps.is_empty():
+		_swap_chunk(_pending_swaps.pop_front())
+		swapped_chunks_last_frame += 1
+		done += 1
+
+## Mette nel chunk la mesh della stagione corrente, terreno e piante. Se una
+## delle due non fosse ancora pronta la costruisce al momento (succede solo se
+## un comando ha invalidato la cache poco prima del cambio di stagione).
+func _swap_chunk(chunk: int) -> void:
+	if chunk < 0 or chunk >= _chunk_count:
+		return
+	var terrain_index: int = cache_index(chunk, season)
+	if _terrain_ready[terrain_index] == 0:
+		_build_terrain_now(terrain_index)
+	_meshes[chunk].mesh = _terrain_cache[terrain_index]
+	var plant_index: int = cache_index(chunk, season)
+	if _plant_ready[plant_index] == 0:
+		_build_plant_mesh(plant_index)
+	_plant_meshes[chunk].mesh = _plant_cache[plant_index]
 
 ## Raccoglie i cambiamenti da ridisegnare: chunk sporchi del terreno e piante il
 ## cui cibo è comparso o sparito. Se il mondo non è avanzato non guarda niente.
@@ -459,7 +668,10 @@ func _collect_changes() -> void:
 		_last_tick = clock.tick
 	_scan_plants()
 	for chunk: int in terrain.take_dirty_chunks():
-		_enqueue(chunk)
+		_invalidate_terrain(chunk)
+		_invalidate_plants(chunk)
+		_enqueue_edit(chunk)
+		_enqueue_edit_plants(chunk)
 
 ## Confronta il cibo delle piante con quello già disegnato: solo quando una
 ## pianta passa da «con cibo» a «senza» (o viceversa) la mesh delle piante del
@@ -470,8 +682,9 @@ func _scan_plants() -> void:
 	var count: int = nature.plant_count()
 	if count != _plant_count_seen:
 		_rebuild_plant_index()
-		for chunk: int in _plants_by_chunk:
-			_enqueue_plants(int(chunk))
+		for chunk: int in range(_chunk_count):
+			_invalidate_plants(chunk)
+			_enqueue_edit_plants(chunk)
 		return
 	var map: TerrainMap = terrain.map
 	for plant: int in range(count):
@@ -479,7 +692,9 @@ func _scan_plants() -> void:
 		if _plant_has_food[plant] == has_food:
 			continue
 		_plant_has_food[plant] = has_food
-		_enqueue_plants(map.chunk_of(nature.plant_x[plant], nature.plant_y[plant]))
+		var chunk: int = map.chunk_of(nature.plant_x[plant], nature.plant_y[plant])
+		_invalidate_plants(chunk)
+		_enqueue_edit_plants(chunk)
 
 ## Indice casella -> pianta, chunk -> piante e stato «con cibo» di ognuna: si
 ## rifà solo quando il numero di piante cambia (generazione o comando divino).
@@ -513,59 +728,207 @@ func _rebuild_plant_index() -> void:
 func plant_at(x: int, y: int) -> int:
 	return int(_plant_cell.get(Vector2i(x, y), -1))
 
-func _enqueue(chunk: int) -> void:
-	if chunk < 0 or chunk >= _chunk_count or _pending.has(chunk):
+## Dimentica le mesh del terreno di un chunk (tutte le stagioni).
+func _invalidate_terrain(chunk: int) -> void:
+	if chunk < 0 or chunk >= _chunk_count:
 		return
-	_pending.append(chunk)
+	for season_id: int in range(SEASON_COUNT):
+		var index: int = cache_index(chunk, season_id)
+		_terrain_ready[index] = 0
+		_terrain_cache[index] = null
+		_slices_done[index] = 0
 
-## Chunk di cui rifare solo le piante (costa molto meno che rifare il terreno).
-func _enqueue_plants(chunk: int) -> void:
-	if chunk < 0 or chunk >= _chunk_count or _pending_plants.has(chunk):
+## Dimentica le mesh delle piante di un chunk (tutte le stagioni).
+func _invalidate_plants(chunk: int) -> void:
+	if chunk < 0 or chunk >= _chunk_count:
 		return
-	_pending_plants.append(chunk)
+	for season_id: int in range(SEASON_COUNT):
+		var index: int = cache_index(chunk, season_id)
+		_plant_ready[index] = 0
+		_plant_cache[index] = null
 
-## Al massimo MAX_CHUNKS_PER_FRAME chunk per fotogramma, prima quelli da rifare
-## per intero (la stagione) e poi le sole piante: il gioco resta fluido anche
-## quando cambia la stagione.
-func _rebuild_pending() -> void:
+func _enqueue_edit(chunk: int) -> void:
+	if chunk >= 0 and chunk < _chunk_count and not _pending_edits.has(chunk):
+		_pending_edits.append(chunk)
+
+func _enqueue_edit_plants(chunk: int) -> void:
+	if chunk >= 0 and chunk < _chunk_count and not _pending_plants.has(chunk):
+		_pending_plants.append(chunk)
+
+## Mette una mesh di terreno in coda di preparazione (se non è già pronta).
+func _enqueue_prepare(index: int) -> void:
+	if index < 0 or index >= _terrain_ready.size() or _terrain_ready[index] == 1:
+		return
+	if not _prepare.has(index):
+		_prepare.append(index)
+
+## Mette una mesh di piante in coda di preparazione (se non è già pronta).
+func _enqueue_plant_prepare(index: int) -> void:
+	if index < 0 or index >= _plant_ready.size() or _plant_ready[index] == 1:
+		return
+	if not _plant_prepare.has(index):
+		_plant_prepare.append(index)
+
+## Lavoro immediato: al massimo MAX_EDITS_PER_FRAME chunk per il terreno (i
+## comandi divini sono rari e la modifica deve vedersi subito) e, entro
+## WORK_BUDGET_USEC, le piante cambiate di cibo (costano uno o due
+## millisecondi l'una).
+func _rebuild_pending(deadline_usec: int) -> void:
 	var done: int = 0
-	while done < MAX_CHUNKS_PER_FRAME and not _pending.is_empty():
-		var chunk: int = _pending[0]
-		_pending.remove_at(0)
-		_rebuild_chunk(chunk)
-		rebuilt_chunks_last_frame += 1
+	while done < MAX_EDITS_PER_FRAME and not _pending_edits.is_empty():
+		var chunk: int = _pending_edits.pop_front()
+		_build_terrain_now(cache_index(chunk, season))
+		_build_plant_mesh(cache_index(chunk, season))
+		_enqueue_other_seasons(chunk)
+		_count_rebuilt(chunk)
 		done += 1
-	while done < MAX_CHUNKS_PER_FRAME and not _pending_plants.is_empty():
-		var chunk: int = _pending_plants[0]
-		_pending_plants.remove_at(0)
-		_rebuild_plant_chunk(chunk)
-		rebuilt_chunks_last_frame += 1
-		done += 1
+	while not _pending_plants.is_empty():
+		if Time.get_ticks_usec() >= deadline_usec:
+			return
+		var chunk: int = _pending_plants.pop_front()
+		_build_plant_mesh(cache_index(chunk, season))
+		_enqueue_other_seasons(chunk)
+		_count_rebuilt(chunk)
 
-## Il chunk per intero: terreno e piante (una stagione nuova cambia tutti e due).
-func _rebuild_chunk(chunk: int) -> void:
+## Conta il chunk come ricostruito in questo fotogramma (una volta sola, anche
+## se si sono rifatte sia il terreno sia le piante).
+func _count_rebuilt(chunk: int) -> void:
+	if _rebuilt_chunks.has(chunk):
+		return
+	_rebuilt_chunks[chunk] = true
+	rebuilt_chunks_last_frame = _rebuilt_chunks.size()
+
+## Dopo un cambiamento vero (terreno o piante) rimettono in coda le altre
+## stagioni di quel chunk: le loro mesh sono vecchie.
+func _enqueue_other_seasons(chunk: int) -> void:
+	for season_id: int in range(SEASON_COUNT):
+		if season_id == season:
+			continue
+		_enqueue_prepare(cache_index(chunk, season_id))
+		_enqueue_plant_prepare(cache_index(chunk, season_id))
+
+## Prepara le mesh che mancano entro il tempo che resta: prima le piante (una
+## mesh intera, costa uno o due millisecondi) e poi il terreno una fetta per
+## volta, continuando lo stesso chunk nei fotogrammi dopo.
+func _prepare_pending(deadline_usec: int) -> void:
+	# `estimate` è quanto è costato l'ultimo lavoro: si smette quando il
+	# prossimo lo farebbe passare il tetto (ogni fotogramma ne fa almeno uno).
+	var estimate: int = 0
+	while not _plant_prepare.is_empty():
+		var started_at: int = Time.get_ticks_usec()
+		if started_at + estimate > deadline_usec:
+			return
+		var plant_index: int = _plant_prepare.pop_front()
+		if _plant_ready[plant_index] == 0:
+			_build_plant_mesh(plant_index)
+		estimate = Time.get_ticks_usec() - started_at
+	while not _prepare.is_empty():
+		var started_at: int = Time.get_ticks_usec()
+		if started_at + estimate > deadline_usec:
+			return
+		var index: int = _prepare.pop_front()
+		if _terrain_ready[index] == 1:
+			continue
+		if not _build_terrain_slice(index):
+			_prepare.push_front(index)
+		else:
+			_finish_terrain(index)
+		estimate = Time.get_ticks_usec() - started_at
+
+## Costruisce la mesh di terreno del chunk nella stagione corrente e la mostra.
+func _build_terrain_now(index: int) -> void:
+	if index < 0 or index >= _terrain_ready.size():
+		return
+	while not _build_terrain_slice(index):
+		pass
+	_finish_terrain(index)
+
+## Costruisce la prossima fetta della mesh di terreno indicata (una superficie
+## della stessa mesh) e restituisce vero quando la mesh è completa.
+func _build_terrain_slice(index: int) -> bool:
+	var chunk: int = chunk_of_index(index)
+	if chunk >= _chunk_count:
+		_slices_done[index] = SLICES_PER_CHUNK
+		return true
+	var season_id: int = season_of_index(index)
+	var diagonals: int = _diagonal_count(chunk)
+	var from_diagonal: int = (_slices_done[index] * diagonals) / SLICES_PER_CHUNK
+	var to_diagonal: int = ((_slices_done[index] + 1) * diagonals) / SLICES_PER_CHUNK
+	_slices_done[index] = _slices_done[index] + 1
+	_append_terrain_surface(index,
+			build_terrain_arrays(chunk, season_id, from_diagonal, to_diagonal))
+	return _slices_done[index] >= SLICES_PER_CHUNK
+
+## Aggiunge una fetta come superficie della mesh in costruzione.
+func _append_terrain_surface(index: int, arrays: Array) -> void:
+	var mesh_arrays: Array = _mesh_arrays(arrays)
+	if mesh_arrays.is_empty():
+		return
+	var mesh: ArrayMesh = _terrain_cache[index]
+	if mesh == null:
+		mesh = ArrayMesh.new()
+		_terrain_cache[index] = mesh
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh_arrays)
+
+## Mesh completa: si segna pronta e, se è la stagione che si vede, si mostra.
+func _finish_terrain(index: int) -> void:
+	_terrain_ready[index] = 1
+	if season_of_index(index) != season:
+		return
+	var chunk: int = chunk_of_index(index)
 	if chunk < 0 or chunk >= _meshes.size():
 		return
-	_apply_arrays(_meshes[chunk], build_terrain_arrays(chunk, season))
-	_rebuild_plant_chunk(chunk)
+	_meshes[chunk].mesh = _terrain_cache[index]
 
-## Solo la mesh delle piante di un chunk.
-func _rebuild_plant_chunk(chunk: int) -> void:
-	if chunk < 0 or chunk >= _plant_meshes.size():
+## Costruisce la mesh delle piante del chunk in una stagione e la mette in
+## cache; se è la stagione che si vede la mostra subito.
+func _build_plant_mesh(index: int) -> void:
+	if index < 0 or index >= _plant_ready.size():
 		return
-	_apply_arrays(_plant_meshes[chunk], build_plant_arrays(chunk, season))
+	var chunk: int = chunk_of_index(index)
+	var mesh: ArrayMesh = null
+	var mesh_arrays: Array = _mesh_arrays(
+			build_plant_arrays(chunk, season_of_index(index)))
+	if not mesh_arrays.is_empty():
+		mesh = ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh_arrays)
+	_plant_cache[index] = mesh
+	_plant_ready[index] = 1
+	if season_of_index(index) == season and chunk >= 0 and chunk < _plant_meshes.size():
+		_plant_meshes[chunk].mesh = mesh
 
-## Mette vertici e colori in una mesh (o la svuota, se non c'è niente).
-func _apply_arrays(mesh_instance: MeshInstance2D, arrays: Array) -> void:
+## Quante diagonali ha il chunk (tante quante le file di caselle da disegnare).
+func _diagonal_count(chunk: int) -> int:
+	if terrain == null or terrain.map == null or chunk < 0 or chunk >= _chunk_count:
+		return 0
+	var map: TerrainMap = terrain.map
+	var origin: Vector2i = map.chunk_origin(chunk)
+	if origin.x < 0:
+		return 0
+	var width: int = mini(map.chunk_size, map.size - origin.x)
+	var height_cells: int = mini(map.chunk_size, map.size - origin.y)
+	return width + height_cells - 1
+
+## Vertici e colori pronti per `add_surface_from_arrays`; vuoto se non c'è
+## niente da disegnare.
+func _mesh_arrays(arrays: Array) -> Array:
 	var vertices: PackedVector2Array = arrays[0]
 	var colors: PackedColorArray = arrays[1]
-	mesh_instance.mesh = null
 	if vertices.is_empty():
-		return
+		return []
 	var mesh_arrays: Array = []
 	mesh_arrays.resize(Mesh.ARRAY_MAX)
 	mesh_arrays[Mesh.ARRAY_VERTEX] = vertices
 	mesh_arrays[Mesh.ARRAY_COLOR] = colors
-	var mesh: ArrayMesh = ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh_arrays)
-	mesh_instance.mesh = mesh
+	return mesh_arrays
+
+## Vertici di una mesh, sommati su tutte le sue superfici (una per fetta).
+static func _mesh_vertex_count(mesh: ArrayMesh) -> int:
+	if mesh == null:
+		return 0
+	var total: int = 0
+	for surface: int in range(mesh.get_surface_count()):
+		var arrays: Array = mesh.surface_get_arrays(surface)
+		var vertices: PackedVector2Array = arrays[Mesh.ARRAY_VERTEX]
+		total += vertices.size()
+	return total

@@ -469,7 +469,7 @@ func test_the_top_bar_shows_the_date_the_people_and_the_food() -> void:
 
 # --- stagioni senza scatti ---------------------------------------------------
 
-func test_the_season_change_is_spread_over_a_few_frames_and_leaves_the_world_alone() -> void:
+func test_the_season_change_swaps_the_meshes_and_leaves_the_world_alone() -> void:
 	var runner: SimulationRunner = _runner(WORLD_SEED)
 	var renderer: TerrainRenderer = TerrainRenderer.new()
 	renderer.clock = runner.world.clock
@@ -477,21 +477,25 @@ func test_the_season_change_is_spread_over_a_few_frames_and_leaves_the_world_alo
 	renderer.setup(runner.terrain)
 	renderer._process(0.0)
 	var chunks: int = runner.terrain.map.chunk_count()
-	var limit: int = ceili(float(chunks) / float(TerrainRenderer.MAX_CHUNKS_PER_FRAME))
-	assert_eq(limit, ceili(float(chunks) / 2.0), "al massimo due chunk per fotogramma")
+	var limit: int = ceili(float(chunks) / float(TerrainRenderer.MAX_SWAPS_PER_FRAME))
+	# La scena vera non deve aspettare: la preparazione è già finita quando il
+	# mondo comincia a girare (qui la si forza, nei fotogrammi veri si distribuisce).
+	renderer.prepare_all_now()
 	runner.world.clock.tick = WorldClock.TICKS_PER_SEASON
 	var before: int = runner.world.state_hash()
 	var frames: int = 0
-	var rebuilt: int = 0
-	while frames < 100 and rebuilt < chunks:
+	var swapped: int = 0
+	while frames < 100 and swapped < chunks:
 		renderer._process(0.0)
-		assert_true(renderer.rebuilt_chunks_last_frame <= TerrainRenderer.MAX_CHUNKS_PER_FRAME,
+		assert_true(renderer.swapped_chunks_last_frame <= TerrainRenderer.MAX_SWAPS_PER_FRAME,
 				"al massimo %d chunk per fotogramma, non %d"
-						% [TerrainRenderer.MAX_CHUNKS_PER_FRAME,
-								renderer.rebuilt_chunks_last_frame])
-		rebuilt += renderer.rebuilt_chunks_last_frame
+						% [TerrainRenderer.MAX_SWAPS_PER_FRAME,
+								renderer.swapped_chunks_last_frame])
+		assert_eq(renderer.rebuilt_chunks_last_frame, 0,
+				"al cambio di stagione non si ricostruisce niente")
+		swapped += renderer.swapped_chunks_last_frame
 		frames += 1
-	assert_eq(rebuilt, chunks, "alla fine tutti i chunk sono rifatti")
+	assert_eq(swapped, chunks, "alla fine tutti i chunk mostrano la stagione nuova")
 	assert_true(frames <= limit, "la stagione si cambia in %d fotogrammi, non in %d"
 			% [limit, frames])
 	assert_eq(renderer.season, TerrainPalette.SEASON_SUMMER, "la stagione è cambiata")

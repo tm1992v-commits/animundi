@@ -191,28 +191,228 @@ func test_renderer_rebuilds_only_the_chunk_of_plants_that_lose_food() -> void:
 	renderer.free()
 	runner.free()
 
-func test_renderer_never_rebuilds_more_than_two_chunks_per_frame() -> void:
+func test_the_season_change_swaps_the_prepared_meshes() -> void:
 	var runner: SimulationRunner = _runner(WORLD_SEED)
 	var renderer: TerrainRenderer = _terrain_renderer(runner, true)
 	renderer._process(0.0)
 	var chunks: int = runner.terrain.map.chunk_count()
-	var limit: int = ceili(float(chunks) / float(TerrainRenderer.MAX_CHUNKS_PER_FRAME))
+	# La preparazione delle altre stagioni finisce in pochi fotogrammi.
+	renderer.prepare_all_now()
+	assert_eq(renderer.pending_preparations(), 0, "tutte le mesh sono pronte")
+	for season: int in range(TerrainRenderer.SEASON_COUNT):
+		for chunk: int in range(chunks):
+			assert_true(renderer.is_terrain_ready(chunk, season),
+					"terreno pronto, chunk %d stagione %d" % [chunk, season])
 	runner.world.clock.tick = WorldClock.TICKS_PER_SEASON
 	var before: int = runner.world.state_hash()
 	var frames: int = 0
-	var total: int = 0
-	while frames < 100 and total < chunks:
+	var swapped: int = 0
+	while frames < 100 and swapped < chunks:
 		renderer._process(0.0)
-		assert_true(renderer.rebuilt_chunks_last_frame <= TerrainRenderer.MAX_CHUNKS_PER_FRAME,
+		assert_true(renderer.swapped_chunks_last_frame <= TerrainRenderer.MAX_SWAPS_PER_FRAME,
 				"al massimo %d chunk per fotogramma, non %d"
-						% [TerrainRenderer.MAX_CHUNKS_PER_FRAME,
-								renderer.rebuilt_chunks_last_frame])
-		total += renderer.rebuilt_chunks_last_frame
+						% [TerrainRenderer.MAX_SWAPS_PER_FRAME,
+								renderer.swapped_chunks_last_frame])
+		swapped += renderer.swapped_chunks_last_frame
 		frames += 1
 	assert_eq(renderer.season, TerrainPalette.SEASON_SUMMER, "la stagione è cambiata")
-	assert_eq(total, chunks, "alla fine tutti i chunk sono rifatti")
-	assert_true(frames <= limit, "finisce entro %d fotogrammi, non %d" % [limit, frames])
+	assert_eq(swapped, chunks, "a tutti i chunk si è scambiata la mesh")
+	assert_eq(renderer.rebuilt_chunks_last_frame, 0,
+			"al cambio di stagione non si ricostruisce niente: si scambia e basta")
+	assert_true(frames <= ceili(float(chunks) / float(TerrainRenderer.MAX_SWAPS_PER_FRAME)),
+			"il cambio finisce entro %d fotogrammi, non %d"
+					% [ceili(float(chunks) / float(TerrainRenderer.MAX_SWAPS_PER_FRAME)), frames])
+	# La mesh mostrata è proprio quella preparata per l'estate.
+	for chunk: int in range(chunks):
+		assert_eq(renderer.shown_terrain_mesh(chunk),
+				renderer.cached_terrain_mesh(chunk, TerrainPalette.SEASON_SUMMER),
+				"il chunk %d mostra la mesh d'estate preparata prima" % chunk)
 	assert_eq(runner.world.state_hash(), before, "il cambio di stagione non cambia il mondo")
+	renderer.free()
+	runner.free()
+
+func test_the_prepared_meshes_are_the_ones_the_renderer_would_build() -> void:
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var renderer: TerrainRenderer = _terrain_renderer(runner, true)
+	renderer._process(0.0)
+	renderer.prepare_all_now()
+	var map: TerrainMap = runner.terrain.map
+	var mismatches: String = ""
+	for season: int in range(TerrainRenderer.SEASON_COUNT):
+		for chunk: int in range(map.chunk_count()):
+			var fresh_terrain: Array = renderer.build_terrain_arrays(chunk, season)
+			var prepared_terrain: Array = _mesh_arrays_of(
+					renderer.cached_terrain_mesh(chunk, season))
+			if prepared_terrain[0] != fresh_terrain[0]:
+				mismatches += " terreno %d/%d" % [chunk, season]
+			elif not _same_colors(prepared_terrain[1], fresh_terrain[1]):
+				mismatches += " colori terreno %d/%d" % [chunk, season]
+			var fresh_plants: Array = renderer.build_plant_arrays(chunk, season)
+			var prepared_plants: Array = _mesh_arrays_of(
+					renderer.cached_plant_mesh(chunk, season))
+			if prepared_plants[0] != fresh_plants[0]:
+				mismatches += " piante %d/%d" % [chunk, season]
+			elif not _same_colors(prepared_plants[1], fresh_plants[1]):
+				mismatches += " colori piante %d/%d" % [chunk, season]
+	assert_eq(mismatches, "", "mesh preparate diverse da quelle appena costruite:")
+	renderer.free()
+	runner.free()
+
+## Vertici e colori di tutte le superfici di una mesh (ogni fetta è una
+## superficie), nell'ordine in cui sono state aggiunte.
+func _mesh_arrays_of(mesh: ArrayMesh) -> Array:
+	var vertices: PackedVector2Array = PackedVector2Array()
+	var colors: PackedColorArray = PackedColorArray()
+	if mesh == null:
+		return [vertices, colors]
+	for surface: int in range(mesh.get_surface_count()):
+		var arrays: Array = mesh.surface_get_arrays(surface)
+		vertices.append_array(arrays[Mesh.ARRAY_VERTEX])
+		colors.append_array(arrays[Mesh.ARRAY_COLOR])
+	return [vertices, colors]
+
+## Vero se due tabelle di colori sono uguali: la mesh conserva i colori a 8 bit
+## per canale (troncando), quindi si accetta meno di due passi di 1/255.
+func _same_colors(first: PackedColorArray, second: PackedColorArray) -> bool:
+	if first.size() != second.size():
+		return false
+	var tolerance: float = 1.5 / 255.0
+	for index: int in range(first.size()):
+		var left: Color = first[index]
+		var right: Color = second[index]
+		for channel: int in [0, 1, 2, 3]:
+			if absf(left[channel] - right[channel]) > tolerance:
+				return false
+	return true
+
+func test_the_slices_of_a_chunk_add_up_to_the_whole_chunk() -> void:
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var renderer: TerrainRenderer = _terrain_renderer(runner, true)
+	var map: TerrainMap = runner.terrain.map
+	var problems: String = ""
+	for season: int in range(TerrainRenderer.SEASON_COUNT):
+		for chunk: int in range(map.chunk_count()):
+			var whole: Array = renderer.build_terrain_arrays(chunk, season)
+			var sliced_vertices: PackedVector2Array = PackedVector2Array()
+			var sliced_colors: PackedColorArray = PackedColorArray()
+			var diagonals: int = renderer._diagonal_count(chunk)
+			for slice: int in range(TerrainRenderer.SLICES_PER_CHUNK):
+				var from_diagonal: int = (slice * diagonals) / TerrainRenderer.SLICES_PER_CHUNK
+				var to_diagonal: int = ((slice + 1) * diagonals) / TerrainRenderer.SLICES_PER_CHUNK
+				var part: Array = renderer.build_terrain_arrays(chunk, season, from_diagonal,
+						to_diagonal)
+				sliced_vertices.append_array(part[0])
+				sliced_colors.append_array(part[1])
+			if sliced_vertices != whole[0]:
+				problems += " vertici %d/%d" % [chunk, season]
+			elif sliced_colors != whole[1]:
+				problems += " colori %d/%d" % [chunk, season]
+	assert_eq(problems, "", "fette diverse dal chunk intero:")
+	renderer.free()
+	runner.free()
+
+func test_the_preparation_is_spread_over_frames() -> void:
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var renderer: TerrainRenderer = _terrain_renderer(runner, true)
+	renderer._process(0.0)
+	var chunks: int = runner.terrain.map.chunk_count()
+	var slots: int = chunks * TerrainRenderer.SEASON_COUNT
+	# Al primo fotogramma è pronta solo la stagione corrente.
+	for chunk: int in range(chunks):
+		assert_true(renderer.is_terrain_ready(chunk, renderer.season),
+				"il chunk %d della stagione corrente è pronto" % chunk)
+		assert_true(renderer.is_plants_ready(chunk, renderer.season),
+				"le piante del chunk %d sono pronte" % chunk)
+	for season: int in range(TerrainRenderer.SEASON_COUNT):
+		if season == renderer.season:
+			continue
+		assert_false(renderer.is_terrain_ready(0, season),
+				"la stagione %d non è ancora pronta" % season)
+	# Nei fotogrammi dopo, un pezzo per volta, senza fretta.
+	var frames: int = 0
+	var leftover: int = -1
+	while renderer.pending_preparations() > 0 and frames < 500:
+		renderer._process(0.0)
+		var now: int = 0
+		for season: int in range(TerrainRenderer.SEASON_COUNT):
+			for chunk: int in range(chunks):
+				if not renderer.is_terrain_ready(chunk, season):
+					now += 1
+		if frames == 0:
+			assert_true(now > 0, "dopo un fotogramma c'è ancora lavoro da fare")
+		leftover = now
+		frames += 1
+		assert_eq(renderer.rebuilt_chunks_last_frame, 0,
+				"preparare una mesh non è ricostruire quello che si vede")
+	assert_eq(leftover, 0, "alla fine tutte le mesh sono pronte")
+	assert_true(frames > 1, "il lavoro è stato diviso in più fotogrammi: %d" % frames)
+	assert_eq(renderer.pending_preparations(), 0, "la coda è vuota")
+	assert_true(slots > 0, "il mondo ha %d caselle di cache" % slots)
+	renderer.free()
+	runner.free()
+
+func test_a_terrain_command_invalidates_only_its_chunk() -> void:
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var renderer: TerrainRenderer = _terrain_renderer(runner, true)
+	renderer._process(0.0)
+	renderer.prepare_all_now()
+	var chunks: int = runner.terrain.map.chunk_count()
+	runner.world.commands.push(TerrainSystem.COMMAND_SET_HEIGHT,
+			{"x": 40, "y": 4, "height": 3}, runner.world.clock.tick)
+	runner.world.step()
+	var touched: int = runner.terrain.map.chunk_of(40, 4)
+	renderer._process(0.0)
+	assert_eq(renderer.rebuilt_chunks_last_frame, 1, "si rifà un chunk solo")
+	for chunk: int in range(chunks):
+		for season: int in range(TerrainRenderer.SEASON_COUNT):
+			if chunk == touched:
+				continue
+			assert_true(renderer.is_terrain_ready(chunk, season),
+					"il chunk %d stagione %d è rimasto pronto" % [chunk, season])
+	assert_true(renderer.is_terrain_ready(touched, renderer.season),
+			"il chunk toccato è già rifatto nella stagione corrente")
+	assert_false(renderer.is_terrain_ready(touched,
+			(renderer.season + 1) % TerrainRenderer.SEASON_COUNT),
+			"le altre stagioni del chunk toccato tornano in coda")
+	renderer.prepare_all_now()
+	assert_eq(renderer.pending_preparations(), 0, "e poi si preparano tutte")
+	var prepared: Array = _mesh_arrays_of(
+			renderer.cached_terrain_mesh(touched, TerrainPalette.SEASON_AUTUMN))
+	var fresh: Array = renderer.build_terrain_arrays(touched, TerrainPalette.SEASON_AUTUMN)
+	assert_eq(prepared[0], fresh[0], "la mesh preparata dopo il comando è quella giusta")
+	assert_true(_same_colors(prepared[1], fresh[1]), "anche i colori")
+	renderer.free()
+	runner.free()
+
+func test_the_plant_mesh_of_every_season_follows_the_food() -> void:
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var renderer: TerrainRenderer = _terrain_renderer(runner, true)
+	renderer._process(0.0)
+	renderer.prepare_all_now()
+	var chunk: int = _first_plant_chunk(runner)
+	var plants: PackedInt32Array = _plants_in_chunk(runner, chunk)
+	assert_true(plants.size() > 0, "il chunk scelto ha delle piante")
+	for plant: int in plants:
+		runner.nature.plant_food[plant] = 0
+	runner.world.clock.advance()
+	renderer._process(0.0)
+	assert_eq(renderer.rebuilt_chunks_last_frame, 1, "si rifà un chunk solo")
+	for season: int in range(TerrainRenderer.SEASON_COUNT):
+		var prepared: Array = _mesh_arrays_of(renderer.cached_plant_mesh(chunk, season))
+		var fresh: Array = renderer.build_plant_arrays(chunk, season)
+		assert_eq(prepared[0], fresh[0], "piante senza cibo, stagione %d" % season)
+		assert_true(_same_colors(prepared[1], fresh[1]),
+				"colori delle piante senza cibo, stagione %d" % season)
+	# E dopo il cambio di stagione si vede la mesh senza fiori.
+	runner.world.clock.tick = WorldClock.TICKS_PER_SEASON
+	for frame: int in range(50):
+		renderer._process(0.0)
+		if renderer.season == TerrainPalette.SEASON_SUMMER:
+			break
+	assert_eq(renderer.season, TerrainPalette.SEASON_SUMMER, "la stagione è cambiata")
+	var summer_plants: PackedColorArray = _mesh_arrays_of(renderer.shown_plant_mesh(chunk))[1]
+	assert_eq(_count_color(summer_plants, PlantPainter.FLOWER_WHITE), 0,
+			"le piante senza cibo non mostrano fiori")
 	renderer.free()
 	runner.free()
 

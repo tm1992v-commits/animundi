@@ -328,23 +328,28 @@ func test_renderer_rebuilds_all_on_season_change() -> void:
 	renderer._process(0.0)
 	assert_eq(renderer.season, TerrainPalette.SEASON_SPRING, "si parte dalla primavera")
 	var chunks: int = renderer.terrain.map.chunk_count()
+	# Le altre stagioni si preparano una volta sola, prima che servano.
+	renderer.prepare_all_now()
+	assert_eq(renderer.pending_preparations(), 0, "tutte le stagioni sono pronte")
 	world.clock.tick = WorldClock.TICKS_PER_SEASON
 	var before: int = world.state_hash()
 	renderer._process(0.0)
 	assert_eq(renderer.season, TerrainPalette.SEASON_SUMMER, "la stagione segue l'orologio")
-	assert_eq(renderer.rebuilt_chunks_last_frame, TerrainRenderer.MAX_CHUNKS_PER_FRAME,
-			"al cambio di stagione non si rifà tutto in un colpo solo")
-	# O1: al massimo due chunk per fotogramma, il resto nei fotogrammi dopo.
+	# O1 bis: al cambio di stagione non si ricostruisce nessuna mesh, si
+	# scambiano quelle preparate, poche per fotogramma.
+	assert_eq(renderer.rebuilt_chunks_last_frame, 0, "niente da ricostruire")
+	assert_eq(renderer.swapped_chunks_last_frame, TerrainRenderer.MAX_SWAPS_PER_FRAME,
+			"al cambio di stagione si scambiano poche mesh per fotogramma")
 	var frames: int = 1
-	var total: int = renderer.rebuilt_chunks_last_frame
+	var total: int = renderer.swapped_chunks_last_frame
 	while total < chunks and frames < 100:
 		renderer._process(0.0)
-		total += renderer.rebuilt_chunks_last_frame
+		total += renderer.swapped_chunks_last_frame
 		frames += 1
-	assert_eq(total, chunks, "alla fine si sono rifatti tutti i chunk")
-	assert_true(frames <= ceili(float(chunks) / float(TerrainRenderer.MAX_CHUNKS_PER_FRAME)),
-			"tutti i chunk rifatti entro %d fotogrammi, non in %d"
-					% [ceili(float(chunks) / float(TerrainRenderer.MAX_CHUNKS_PER_FRAME)), frames])
+	assert_eq(total, chunks, "alla fine tutti i chunk mostrano la stagione nuova")
+	assert_true(frames <= ceili(float(chunks) / float(TerrainRenderer.MAX_SWAPS_PER_FRAME)),
+			"tutti i chunk scambiati entro %d fotogrammi, non in %d"
+					% [ceili(float(chunks) / float(TerrainRenderer.MAX_SWAPS_PER_FRAME)), frames])
 	assert_eq(world.state_hash(), before, "ridisegnare non cambia lo stato del mondo")
 	renderer.free()
 
