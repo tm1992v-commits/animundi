@@ -35,3 +35,6 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
   dopo i controlli di `prima-di-pubblicare` (dati personali, segreti, licenze). Mai `deepseek_log/`. Prima del commit
   controllare che `progetto/project.godot` non sia stato riscritto dall'editor (`git diff`).
 - **Piattaforme (Carmelo 11/12):** prima il PC; progettare pensando al Raspberry; in futuro Unity Spark e Google Playground (giochi web; Spark in beta chiusa, vendita forse non ammessa: da verificare; secondo Carmelo si possono caricare asset, scrivere codice ed esportarlo — da confermare sui documenti ufficiali). Niente estensioni compilate in `sim/`: solo GDScript portabile e leggero; estensioni solo per un bisogno concreto e dopo una prova.
+- **Futuro giocatore e multiplayer (Carmelo 11/12):** un giorno il giocatore potrà guidare un abitante (e più giocatori
+  online nello stesso mondo). Da subito: ogni scelta di una persona passa da una funzione che può ricevere anche un
+  comando (`apply_command`) al posto della decisione automatica; la simulazione resta deterministica.
