@@ -21,4 +21,7 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
   `COPYING`, `COPYRIGHT.md`; riga SPDX in ogni file. Il codice resta libero anche se usato online. Si può vendere. Regole e algoritmi di altri: liberi da riusare riscritti. Codice o dati di terzi:
   solo se la licenza è compatibile con AGPL-3.0 (elenco in `COPYRIGHT.md`; GPL-2.0 «only» e CC BY-SA 3.0 NON lo sono), con ok di Carmelo e riga in
   `COPYRIGHT.md`. Nome e icona restano nostri (non concessi come marchio).
-- Repository git locale (questa cartella); GitHub solo se lo dice Carmelo.
+- Repository git locale (questa cartella) + **GitHub pubblico `tm1992v-commits/animundi` = il backup del progetto**
+  (decisione di Carmelo 11/12: niente disco esterno). A fine di ogni compito verificato: commit + push, senza chiedere,
+  dopo i controlli di `prima-di-pubblicare` (dati personali, segreti, licenze). Mai `deepseek_log/`. Prima del commit
+  controllare che `progetto/project.godot` non sia stato riscritto dall'editor (`git diff`).
