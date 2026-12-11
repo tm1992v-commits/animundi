@@ -14,6 +14,15 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
   due dita = zoom, tocco = selezionare, pulsanti grandi), senza tastiera. L'interfaccia si adatta da uno schermo
   Raspberry da 3,5" (480×320, quello delle prove di Carmelo) fino al monitor del PC. Si prova sempre almeno a
   480×320, 800×480, 1280×720, 1920×1080.
+- **Caselle (Carmelo 11/12):** ogni struttura (casa, cantiere, magazzino, in futuro stalle, mulini…) occupa caselle
+  **solide**: nessuno ci cammina sopra. Ha una **porta** (casella calpestabile accanto): obiettivi «casa», «lavoro»,
+  «magazzino» puntano alla porta, e chi entra risulta «dentro» (non disegnato). Le **strade** collegano porte e piazza
+  e costano meno al cammino. Una struttura nuova non può chiudere il passaggio. Vale anche per gli animali.
+- **Movimento fluido (Carmelo 11/12):** la simulazione resta a caselle e a tick (deterministica); il disegno fa
+  scorrere persone e animali da una casella all'altra (`render/smooth_motion.gd`), così a velocità alte si vedono
+  solo muoversi più in fretta. Salti solo per distanze > 2 caselle (nascita, poteri, caricamento).
+- **Vita visibile (Carmelo 11/12):** le persone fanno lavori veri che si vedono (camminare, tagliare legna, portarla,
+  costruire, raccogliere…): ogni azione nuova ha una posa o un oggetto disegnato e una riga nella scheda.
 - **Due lingue (Carmelo 11/12):** il gioco in italiano e inglese (testi con `tr()`, scelta nel menu); documenti per
   il pubblico in inglese e italiano.
 - Test: `godot --headless --path progetto -s res://tests/run_tests.gd` (uscita 0 = tutto ok).
