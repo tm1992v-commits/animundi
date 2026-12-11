@@ -19,7 +19,8 @@ renderer ricorda per ogni persona da dove parte e dove arriva, e disegna la posi
    `LifeSystem` dentro.
 2. **Tempi.** Quando la simulazione fa un tick, ogni persona che ha cambiato casella riparte dalla posizione
    **disegnata in quel momento** (non dalla vecchia casella) verso la nuova, con durata = un tick reale
-   (`1.0 / speed` secondi; espone dal `simulation_runner.gd` una funzione `seconds_per_tick()` o simile).
+   (`1.0 / speed` secondi: leggi la variabile pubblica `speed` del runner, che esiste già; **non** modificare
+   `simulation_runner.gd`, lo sta cambiando un altro compito in parallelo).
    - **Pausa:** si ferma dov'è e riparte da lì; niente salti all'indietro.
    - **Velocità alte (più tick per fotogramma):** la persona va dritta verso l'ultima casella in un fotogramma o
      due; nessun effetto strano. Se la distanza è più di 2 caselle (nascita, potere, teletrasporto, caricamento di
@@ -33,9 +34,9 @@ renderer ricorda per ogni persona da dove parte e dove arriva, e disegna la posi
    reali a ritmo di passo; ferma quando è ferma. Niente se è un costo in prestazioni.
 
 ## File
-Modificabili: "progetto/render/", "progetto/game/simulation_runner.gd" (solo una funzione di lettura, il ciclo dei
-tick resta uguale), "progetto/ui/", "progetto/scenes/main.gd", "progetto/tests/", "docs/screenshots/".
-NON toccare: `progetto/sim/`, `progetto/project.godot` (se l'editor lo riscrive:
+Modificabili: "progetto/render/", "progetto/ui/", "progetto/scenes/main.gd", "progetto/tests/", "docs/screenshots/".
+NON toccare: `progetto/sim/`, `progetto/game/simulation_runner.gd`, `progetto/bench/` (li cambia un altro compito
+in parallelo: S1a), `progetto/project.godot` (se l'editor lo riscrive:
 `git show HEAD:progetto/project.godot > progetto/project.godot`), `strumenti/`, `COPYRIGHT.md`.
 
 ## Vincoli
