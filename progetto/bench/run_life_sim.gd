@@ -38,6 +38,8 @@ func _run() -> int:
 	var life: LifeSystem = LifeSystem.new()
 	world.add_system(life)
 	life.generate(world)
+	var persona: PersonaSystem = PersonaSystem.new()
+	world.add_system(persona)
 	print("# seme %d, %d anni, mappa %dx%d, fondazione in %d,%d"
 			% [seed_value, years, terrain.map.size, terrain.map.size,
 			life.village.plaza.x, life.village.plaza.y])

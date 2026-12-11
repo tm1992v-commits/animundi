@@ -37,8 +37,51 @@ Il nome «Animundi» e l'icona non sono concessi come marchio: chi pubblica una 
 | Impact Sounds 1.0 (130 suoni di colpi, passi, legno, pietra) | `strumenti/audio/sorgenti/kenney/kenney_impact-sounds.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/impact-sounds |
 | RPG Audio (52 suoni: passi, porte, monete, metallo) | `strumenti/audio/sorgenti/kenney/kenney_rpg-audio.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/rpg-audio |
 | Music Jingles (86 brevi motivi musicali) | `strumenti/audio/sorgenti/kenney/kenney_music-jingles.zip` | Kenney (www.kenney.nl) | CC0 1.0 (License.txt nel pacchetto) | https://kenney.nl/assets/music-jingles |
+| Tabella dei tratti di carattere e logica di estrazione (frequenze, conflitti), tradotte in GDScript | `progetto/sim/persona/persona_system.gd`, `progetto/data/persona.json` | Shi Johnson-Bey (Neighborly) | MIT (testo sotto) | https://github.com/ShiJbey/neighborly |
+| Soglie e regole dei rapporti (amico, migliore amico, ecc.), per il blocco «social» in arrivo | `progetto/sim/social/` (dal compito S1b) | Shi Johnson-Bey e contributori (TDRS) | MIT (testo sotto) | https://github.com/ShiJbey/tdrs |
 
 Ogni pezzo preso da altri progetti va elencato qui con autore, link e licenza
 (solo licenze compatibili con AGPL-3.0: AGPL-3.0, GPL-3.0 (sezione 13), GPL-2.0-or-later, LGPL-3.0, MPL-2.0, MIT, BSD,
 Apache-2.0, CC0, CC BY 4.0 e CC BY-SA 4.0 per i contenuti; mai licenze «non commerciali» o «non opere derivate»).
 Regole per chi contribuisce: `CONTRIBUTING.md`.
+
+## Testi di licenza MIT
+
+### Neighborly
+
+```
+# MIT LICENSE
+
+Copyright 2022-2024 Shi Johnson-Bey <shijbey@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be included in all copies
+or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### TDRS
+
+```
+# MIT License
+
+Copyright 2022-2025 Shi Johnson-Bey and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```

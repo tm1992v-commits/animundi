@@ -1,0 +1,42 @@
+{
+	"trait_slots": 3,
+	"traits": [
+		{"id": "skeptical", "name_it": "Scettico", "name_en": "Skeptical", "spawn_frequency": 1, "conflicts_with": ["gullible"]},
+		{"id": "gullible", "name_it": "Credulone", "name_en": "Gullible", "spawn_frequency": 1, "conflicts_with": ["skeptical"]},
+		{"id": "loyal", "name_it": "Leale", "name_en": "Loyal", "spawn_frequency": 1, "conflicts_with": ["traitorous"]},
+		{"id": "traitorous", "name_it": "Traditore", "name_en": "Traitorous", "spawn_frequency": 1, "conflicts_with": ["loyal"]},
+		{"id": "introverted", "name_it": "Introverso", "name_en": "Introverted", "spawn_frequency": 1, "conflicts_with": ["extroverted"]},
+		{"id": "extroverted", "name_it": "Estroverso", "name_en": "Extroverted", "spawn_frequency": 1, "conflicts_with": ["introverted"]},
+		{"id": "compassionate", "name_it": "Compassionevole", "name_en": "Compassionate", "spawn_frequency": 1, "conflicts_with": ["callous"]},
+		{"id": "callous", "name_it": "Insensibile", "name_en": "Callous", "spawn_frequency": 1, "conflicts_with": ["compassionate"]},
+		{"id": "adventurous", "name_it": "Avventuroso", "name_en": "Adventurous", "spawn_frequency": 1, "conflicts_with": ["cautious"]},
+		{"id": "cautious", "name_it": "Prudente", "name_en": "Cautious", "spawn_frequency": 1, "conflicts_with": ["adventurous"]},
+		{"id": "charismatic", "name_it": "Carismatico", "name_en": "Charismatic", "spawn_frequency": 1, "conflicts_with": ["awkward"]},
+		{"id": "awkward", "name_it": "Impacciato", "name_en": "Awkward", "spawn_frequency": 1, "conflicts_with": ["charismatic"]},
+		{"id": "ambitious", "name_it": "Ambizioso", "name_en": "Ambitious", "spawn_frequency": 1, "conflicts_with": ["lazy"]},
+		{"id": "lazy", "name_it": "Pigro", "name_en": "Lazy", "spawn_frequency": 1, "conflicts_with": ["ambitious"]},
+		{"id": "hot_headed", "name_it": "Irascibile", "name_en": "Hot-headed", "spawn_frequency": 1, "conflicts_with": ["calm"]},
+		{"id": "calm", "name_it": "Calmo", "name_en": "Calm", "spawn_frequency": 1, "conflicts_with": ["hot_headed"]},
+		{"id": "optimistic", "name_it": "Ottimista", "name_en": "Optimistic", "spawn_frequency": 1, "conflicts_with": ["pessimistic"]},
+		{"id": "pessimistic", "name_it": "Pessimista", "name_en": "Pessimistic", "spawn_frequency": 1, "conflicts_with": ["optimistic"]},
+		{"id": "energetic", "name_it": "Energico", "name_en": "Energetic", "spawn_frequency": 2, "conflicts_with": ["lethargic"]},
+		{"id": "lethargic", "name_it": "Letargico", "name_en": "Lethargic", "spawn_frequency": 1, "conflicts_with": ["energetic"]},
+		{"id": "genius", "name_it": "Genio", "name_en": "Genius", "spawn_frequency": 1, "conflicts_with": ["simpleminded"]},
+		{"id": "simpleminded", "name_it": "Semplice di mente", "name_en": "Simple-minded", "spawn_frequency": 1, "conflicts_with": ["genius"]},
+		{"id": "intelligent", "name_it": "Intelligente", "name_en": "Intelligent", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "charitable", "name_it": "Caritatevole", "name_en": "Charitable", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "selfish", "name_it": "Egoista", "name_en": "Selfish", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "confident", "name_it": "Sicuro di sé", "name_en": "Confident", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "insecure", "name_it": "Insicuro", "name_en": "Insecure", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "friendly", "name_it": "Amichevole", "name_en": "Friendly", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "flirtatious", "name_it": "Civettuolo", "name_en": "Flirtatious", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "drinks_too_much", "name_it": "Beve troppo", "name_en": "Drinks too much", "spawn_frequency": 1, "conflicts_with": []},
+		{"id": "betraying", "name_it": "Pronto a tradire", "name_en": "Betraying", "spawn_frequency": 1, "conflicts_with": []}
+	],
+	"exclusions": [
+		{"life_trait": "sociable", "at_least": 0.75, "forbids": "introverted"},
+		{"life_trait": "sociable", "at_most": 0.25, "forbids": "extroverted"},
+		{"life_trait": "cautious", "at_least": 0.75, "forbids": "adventurous"},
+		{"life_trait": "cautious", "at_most": 0.25, "forbids": "cautious"}
+	]
+}

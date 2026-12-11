@@ -35,11 +35,12 @@ var world_seed: int = DEFAULT_SEED
 var speed: int = START_SPEED
 ## Limite di lavoro per fotogramma, in microsecondi (i test lo abbassano).
 var frame_budget_usec: int = FRAME_BUDGET_USEC
-## Il mondo in corso e i suoi blocchi terreno, natura, vita e credenze.
+## Il mondo in corso e i suoi blocchi terreno, natura, vita, persona e credenze.
 var world: World = null
 var terrain: TerrainSystem = null
 var nature: NatureSystem = null
 var life: LifeSystem = null
+var persona: PersonaSystem = null
 var belief: BeliefSystem = null
 ## Tick eseguiti e tick scartati nell'ultimo fotogramma.
 var ticks_last_frame: int = 0
@@ -68,6 +69,9 @@ func new_world(seed_value: int) -> void:
 	life = LifeSystem.new()
 	world.add_system(life)
 	life.generate(world)
+	# Dopo la vita: legge gli eventi delle nascite e guarda le persone già create.
+	persona = PersonaSystem.new()
+	world.add_system(persona)
 	# Dopo la vita: legge gli eventi dei poteri e guarda le persone già create.
 	belief = BeliefSystem.new()
 	world.add_system(belief)
