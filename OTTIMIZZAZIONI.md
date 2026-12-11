@@ -14,6 +14,8 @@ measurement. [DATO]/[MEASURED] = misurato · measured; [STIMA]/[ESTIMATE] = da m
 | O7 | `state_hash()` costoso con mondi grandi: solo nei test | `state_hash()` is costly on big worlds: tests only | da controllare · to watch |
 | O8 | Interfaccia: aggiornare i testi solo quando cambiano | UI: update labels only when they change | da fare · to do |
 | O9 | **Benchmark grafico separato** (FPS, CPU, RAM con la finestra) | **Separate graphics benchmark** (FPS, CPU, RAM with a window) | da fare · to do |
+| O11 | Animali: aggiornare solo quelli sullo schermo e scrivere tutti i dati della MultiMesh in un colpo (`buffer`). [DATO] 3000 pecore = 9,9 ms per fotogramma sul PC | Animals: update only on-screen ones and write the MultiMesh `buffer` in one go. [MEASURED] 3000 sheep = 9.9 ms/frame on the PC | da fare · to do |
+| O12 | Animali: cambiare fotogramma 8 volte al secondo, non a ogni fotogramma | Animals: advance animation frames at 8 Hz, not every frame | da fare · to do |
 | O10 | Valori del terreno scritti due volte (JSON + codice, tenuti uguali da un test) | Terrain defaults written twice (JSON + code, kept equal by a test) | da decidere · to decide |
 
 ## Rifiniture · Polish

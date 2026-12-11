@@ -11,6 +11,10 @@ online), deve offrire il codice sorgente completo con la stessa licenza.
 Il nome «Animundi» e l'icona non sono concessi come marchio: chi pubblica una versione modificata usa un nome suo.
 
 ## Codice e dati di terzi
-Nessuno per ora. Ogni pezzo preso da altri progetti va elencato qui con autore, link e licenza
+| Cosa | Dove | Autore | Licenza | Link |
+|---|---|---|---|---|
+| Modelli 3D animati di animali da fattoria (fonte degli sprite) | `strumenti/fabbrica_sprite/sorgenti/quaternius_farm_animals/`, sprite derivati in `progetto/prototipi/sprite/sheep.*` | Quaternius | CC0 1.0 | https://quaternius.itch.io/lowpoly-animated-animals |
+
+Ogni pezzo preso da altri progetti va elencato qui con autore, link e licenza
 (solo licenze compatibili con AGPL-3.0: AGPL-3.0, GPL-3.0 (sezione 13), GPL-2.0-or-later, LGPL-3.0, MPL-2.0, MIT, BSD,
 Apache-2.0, CC0, CC BY-SA 4.0 per i contenuti).

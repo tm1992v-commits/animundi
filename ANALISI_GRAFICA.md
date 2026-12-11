@@ -90,3 +90,10 @@ CC BY-SA 3.0 no. Ogni asset avrà la sua riga in `COPYRIGHT.md` e in `assets/LIC
 4. Solo se il risultato piace e i numeri reggono: estendere ad animali e piante, poi edifici.
 La grafica attuale resta come ripiego (si sceglie nelle impostazioni) finché la nuova non è verificata; git conserva
 tutto. Il compito di stanotte (persone e piante disegnate dal codice) **non cambia**: serve per la partita di domani.
+
+## 9. Esito del prototipo (11/12, approvato da Carmelo il prototipo)
+Fatto: fabbrica in Blender (`strumenti/fabbrica_sprite/`), pecora CC0 in 8 direzioni e 4 animazioni, scena di prova
+con 300 e 3000 pecore. Risultati in `progetto/prototipi/sprite/RISULTATI.md`: 300 animali costano ~1 ms per
+fotogramma sul PC e +7 MB di memoria video; la GPU non è il limite. Da risolvere prima del gioco vero: profondità
+rispetto agli alberi, stile un po' più piatto, animazioni mangiare/dormire. Il gioco non è stato toccato.
+
