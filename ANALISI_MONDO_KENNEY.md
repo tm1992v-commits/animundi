@@ -132,6 +132,8 @@ pacchetto.
 7. Ogni passo: misura a 1000x su PC e una prova su Raspberry quando possibile.
 
 ## Da decidere con Carmelo
+- **Roccia:** la versione con contorno nero e fianchi sfumati va bene per ora («si avvicina a quello che avevo in
+  mente»), da rivedere più avanti, possibilmente con un'immagine di riferimento.
 - La sabbia: piastrella da spiaggia Kenney o prato ricolorato?
 - Quale verde, se le due foto della prova non bastano a sceglierlo.
 - Misura delle persone (foto di confronto: 1,5x o 2x).
