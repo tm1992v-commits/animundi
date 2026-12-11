@@ -304,7 +304,8 @@ func test_renderer_rebuilds_only_dirty_chunks() -> void:
 	var world: World = _generated(WORLD_SEED)
 	var renderer: TerrainRenderer = TerrainRenderer.new()
 	renderer.setup(_terrain_of(world))
-	assert_eq(renderer.get_child_count(), 16, "un nodo mesh per ogni chunk")
+	# Due mesh per chunk: il terreno e le sue piante (si rifanno separatamente).
+	assert_eq(renderer.get_child_count(), 32, "due nodi mesh per ogni chunk")
 	renderer._process(0.0)
 	assert_eq(renderer.rebuilt_chunks_last_frame, 16,
 			"al primo fotogramma si costruiscono tutti i chunk")
@@ -326,11 +327,25 @@ func test_renderer_rebuilds_all_on_season_change() -> void:
 	renderer.setup(_terrain_of(world))
 	renderer._process(0.0)
 	assert_eq(renderer.season, TerrainPalette.SEASON_SPRING, "si parte dalla primavera")
+	var chunks: int = renderer.terrain.map.chunk_count()
 	world.clock.tick = WorldClock.TICKS_PER_SEASON
+	var before: int = world.state_hash()
 	renderer._process(0.0)
 	assert_eq(renderer.season, TerrainPalette.SEASON_SUMMER, "la stagione segue l'orologio")
-	assert_eq(renderer.rebuilt_chunks_last_frame, 16,
-			"al cambio di stagione si rifanno tutti i chunk")
+	assert_eq(renderer.rebuilt_chunks_last_frame, TerrainRenderer.MAX_CHUNKS_PER_FRAME,
+			"al cambio di stagione non si rifà tutto in un colpo solo")
+	# O1: al massimo due chunk per fotogramma, il resto nei fotogrammi dopo.
+	var frames: int = 1
+	var total: int = renderer.rebuilt_chunks_last_frame
+	while total < chunks and frames < 100:
+		renderer._process(0.0)
+		total += renderer.rebuilt_chunks_last_frame
+		frames += 1
+	assert_eq(total, chunks, "alla fine si sono rifatti tutti i chunk")
+	assert_true(frames <= ceili(float(chunks) / float(TerrainRenderer.MAX_CHUNKS_PER_FRAME)),
+			"tutti i chunk rifatti entro %d fotogrammi, non in %d"
+					% [ceili(float(chunks) / float(TerrainRenderer.MAX_CHUNKS_PER_FRAME)), frames])
+	assert_eq(world.state_hash(), before, "ridisegnare non cambia lo stato del mondo")
 	renderer.free()
 
 func test_runner_starts_in_daylight() -> void:

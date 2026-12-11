@@ -11,6 +11,10 @@ extends Node2D
 ## partenza (sempre e solo in modalità foto). In modalità foto il mondo resta in
 ## pausa, così due foto dello stesso mondo sono identiche.
 ##
+## Con `--days=N` il mondo avanza di N giorni prima che si disegni qualcosa (la
+## foto mostra un villaggio già vissuto), con `--select=nearest` si evidenzia la
+## persona viva più vicina alla piazza.
+##
 ## Tocco e clic: la camera segnala il punto toccato e qui si traduce in casella
 ## (sola lettura della mappa) per il pannello dell'interfaccia.
 
@@ -21,6 +25,14 @@ const ARG_SCREENSHOT: String = "--screenshot="
 const ARG_SIZE: String = "--size="
 const ARG_HOUR: String = "--hour="
 const ARG_SEASON: String = "--season="
+const ARG_DAYS: String = "--days="
+const ARG_SELECT: String = "--select="
+const SELECT_NEAREST: String = "nearest"
+## Quante caselle attorno alla piazza si guardano per `--select=nearest`.
+const SELECT_RADIUS: int = 64
+## Tetto ai giorni chiesti con `--days`: oltre, la foto metterebbe troppo a
+## venire (un anno di mondo sono più di cinquantamila tick).
+const MAX_PHOTO_DAYS: int = 365
 const HOURS_PER_DAY: int = 24
 const NO_VALUE: int = -1
 ## Fra larghezza e altezza in `--size=480x320`.
@@ -28,6 +40,8 @@ const SIZE_SEPARATOR: String = "x"
 
 var runner: SimulationRunner = null
 var renderer: TerrainRenderer = null
+var village: VillageRenderer = null
+var people: PeopleRenderer = null
 var day_night: DayNight = null
 var camera: CameraController = null
 var hud: HUD = null
@@ -36,6 +50,10 @@ var _screenshot_path: String = ""
 var _screenshot_frames: int = 0
 var _start_hour: int = NO_VALUE
 var _start_season: int = NO_VALUE
+## Giorni da far passare prima di disegnare (0 = nessuno).
+var _days: int = 0
+## Cosa selezionare all'avvio (`nearest` o niente).
+var _select_mode: String = ""
 ## Misura di finestra chiesta con `--size`; (0, 0) = quella del progetto.
 var _window_size: Vector2i = Vector2i.ZERO
 ## Vero se ha senso l'anteprima della casella sotto il mouse: su uno schermo a
@@ -49,9 +67,11 @@ func _ready() -> void:
 	_mouse_preview = not DisplayServer.is_touchscreen_available()
 	runner = SimulationRunner.new()
 	add_child(runner)
+	_advance_days()
 	_apply_photo_time()
 	renderer = TerrainRenderer.new()
 	renderer.clock = runner.world.clock
+	renderer.nature = runner.nature
 	add_child(renderer)
 	renderer.setup(runner.terrain)
 	day_night = DayNight.new()
@@ -65,10 +85,23 @@ func _ready() -> void:
 	add_child(camera)
 	camera.tapped.connect(_on_tapped)
 	_fit_camera()
+	renderer.camera = camera
+	people = PeopleRenderer.new()
+	people.life = runner.life
+	people.terrain = runner.terrain
+	people.clock = runner.world.clock
+	people.camera = camera
+	add_child(people)
+	people.setup(runner.life, runner.terrain, runner.world.clock)
+	village = VillageRenderer.new()
+	village.clock = runner.world.clock
+	add_child(village)
+	village.setup(runner.life, runner.terrain)
 	hud = HUD.new()
 	add_child(hud)
 	hud.setup(runner)
 	runner.world_replaced.connect(_on_world_replaced)
+	_apply_select()
 
 func _process(_delta: float) -> void:
 	if _mouse_preview:
@@ -123,16 +156,25 @@ func _on_tapped(screen_point: Vector2) -> void:
 	hud.show_cell(cell, map.get_biome(cell.x, cell.y), map.get_height(cell.x, cell.y))
 
 ## Mondo nuovo: si rifanno le mesh, la luce e l'inquadratura; la casella scelta
-## non esiste più.
+## e la persona scelta non esistono più.
 func _on_world_replaced() -> void:
 	if renderer == null or camera == null:
 		return
 	renderer.clock = runner.world.clock
+	renderer.nature = runner.nature
+	renderer.camera = camera
 	renderer.setup(runner.terrain)
 	day_night.clock = runner.world.clock
+	if people != null:
+		people.camera = camera
+		people.setup(runner.life, runner.terrain, runner.world.clock)
+	if village != null:
+		village.clock = runner.world.clock
+		village.setup(runner.life, runner.terrain)
 	if hud != null:
 		hud.hide_cell()
 	_fit_camera()
+	_apply_select()
 
 ## Inquadra tutta la terraferma con un margine, a qualunque misura di finestra.
 func _fit_camera() -> void:
@@ -169,7 +211,8 @@ func _save_screenshot() -> void:
 					% [_screenshot_path, saved])
 	get_tree().quit()
 
-## Legge gli argomenti dopo `--`: modalità foto, misura, ora e stagione.
+## Legge gli argomenti dopo `--`: modalità foto, misura, ora, stagione, giorni e
+## cosa selezionare.
 func _read_arguments() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with(ARG_SCREENSHOT):
@@ -180,6 +223,32 @@ func _read_arguments() -> void:
 			_start_hour = clampi(int(argument.trim_prefix(ARG_HOUR)), 0, HOURS_PER_DAY - 1)
 		elif argument.begins_with(ARG_SEASON):
 			_start_season = _season_from(argument.trim_prefix(ARG_SEASON))
+		elif argument.begins_with(ARG_DAYS):
+			var text: String = argument.trim_prefix(ARG_DAYS).strip_edges()
+			if text.is_valid_int():
+				_days = clampi(int(text), 0, MAX_PHOTO_DAYS)
+		elif argument.begins_with(ARG_SELECT):
+			_select_mode = argument.trim_prefix(ARG_SELECT).strip_edges().to_lower()
+
+## Fa avanzare il mondo di `_days` giorni prima che si disegni qualcosa: nella
+## foto il villaggio è già vissuto (case nuove, gente nata e morta) e i
+## fotogrammi non pagano niente di questo lavoro.
+func _advance_days() -> void:
+	if _days <= 0 or runner == null or runner.world == null:
+		return
+	var ticks: int = _days * WorldClock.TICKS_PER_DAY
+	for _tick: int in range(ticks):
+		runner.world.step()
+
+## Evidenzia la persona chiesta con `--select` (per ora solo la più vicina alla
+## piazza): la scheda arriverà con il resto dell'interfaccia.
+func _apply_select() -> void:
+	if _select_mode != SELECT_NEAREST or people == null or runner == null or runner.life == null:
+		return
+	var info: Dictionary = runner.life.village_info()
+	var id: int = runner.life.nearest_person(int(info.get("plaza_x", -1)),
+			int(info.get("plaza_y", -1)), SELECT_RADIUS)
+	people.select(id)
 
 ## Misura di finestra da un testo «LxA» (per esempio «480x320»); (0, 0) se non si
 ## capisce.
@@ -205,7 +274,8 @@ func _season_from(text: String) -> int:
 
 ## Sposta l'orologio all'ora e stagione richieste e ferma il mondo: solo in
 ## modalità foto, così la foto mostra subito il momento giusto e sempre lo
-## stesso stato (la velocità è sempre «Pausa»).
+## stesso stato (la velocità è sempre «Pausa»). L'anno in corso resta quello
+## raggiunto con `--days`.
 func _apply_photo_time() -> void:
 	if _screenshot_path.is_empty():
 		return
@@ -213,4 +283,5 @@ func _apply_photo_time() -> void:
 	var clock: WorldClock = runner.world.clock
 	var season: int = _start_season if _start_season != NO_VALUE else clock.season()
 	var hour: int = _start_hour if _start_hour != NO_VALUE else clock.hour()
-	clock.tick = season * WorldClock.TICKS_PER_SEASON + hour * WorldClock.TICKS_PER_HOUR
+	clock.tick = clock.year() * WorldClock.TICKS_PER_YEAR + season * WorldClock.TICKS_PER_SEASON \
+			+ hour * WorldClock.TICKS_PER_HOUR

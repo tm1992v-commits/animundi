@@ -1,16 +1,30 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 class_name TerrainRenderer
 extends Node2D
-## Disegna l'isola in isometrico low-poly: un MeshInstance2D per chunk, ognuno
-## con un ArrayMesh fatto di triangoli colorati ai vertici.
+## Disegna l'isola in isometrico low-poly: per ogni chunk due MeshInstance2D —
+## il terreno (con alberi, rocce e riflessi) e le piante commestibili della
+## natura — ognuna con un ArrayMesh fatto di triangoli colorati ai vertici.
 ##
-## Legge soltanto la mappa e l'orologio del mondo: non cambia lo stato della
-## simulazione e non tocca mai `world.rng`. Le decorazioni (alberi, rocce,
-## riflessi) si scelgono con un hash puro della casella, quindi sono identiche
-## a ogni esecuzione.
+## Perché due mesh: rifare il terreno di un chunk costa una quindicina di
+## millisecondi (1024 caselle), le sue piante meno di uno. Il cibo di una pianta
+## cambia spesso (qualcuno raccoglie), quindi la mesh delle piante si rifà da
+## sola; il terreno si rifà solo quando cambia davvero il terreno o la stagione.
+## In nessun caso si crea un nodo per pianta.
 ##
-## Ogni fotogramma ricostruisce solo i chunk che il terreno dichiara cambiati
-## (`take_dirty_chunks`); al cambio di stagione li rifà tutti.
+## Legge soltanto la mappa, l'orologio e i dati della natura: non cambia lo
+## stato della simulazione e non tocca mai `world.rng`. Le decorazioni si
+## scelgono con un hash puro della casella, quindi sono identiche a ogni
+## esecuzione.
+##
+## Non si ridisegna mai per niente: ogni fotogramma si rifanno soltanto i chunk
+## che il terreno dichiara cambiati e quelli che contengono una pianta il cui
+## cibo è passato da «c'è» a «non c'è» (o viceversa). Al cambio di stagione tutti
+## i chunk hanno colori nuovi, quindi si rifanno **al massimo due per
+## fotogramma**, prima quelli che si vedono: il gioco non si blocca per un
+## attimo solo.
+##
+## L'ordine di profondità viene da `DepthOrder`: il chunk più avanti (x + y più
+## grande) si disegna dopo, quindi sta sopra.
 
 ## L'acqua sta piatta poco sopra il livello del mare (come nell'esempio).
 const WATER_SURFACE: float = 0.6
@@ -53,29 +67,59 @@ const GLINT_THICKNESS: float = 1.5
 const SNOW_INSET: float = 0.3
 ## Nella chioma l'hash sceglie la seconda tinta sopra questa soglia.
 const LEAF_ALTERNATE_FROM: float = 0.6
+## Quanti chunk si rifanno al massimo in un fotogramma al cambio di stagione.
+const MAX_CHUNKS_PER_FRAME: int = 2
 
 ## Il terreno da disegnare (solo letto).
 var terrain: TerrainSystem = null
-## Orologio del mondo: serve solo a sapere la stagione (solo letto).
+## Orologio del mondo: serve a sapere la stagione e a non ricontrollare le
+## piante quando il mondo non è avanzato (solo letto).
 var clock: WorldClock = null
+## La natura del mondo: fornisce le piante da disegnare nelle mesh (solo letto).
+var nature: NatureSystem = null
+## Camera che guarda il mondo: serve a rifare prima i chunk che si vedono.
+var camera: Camera2D = null
 ## Stagione con cui sono state costruite le mesh attuali.
 var season: int = TerrainPalette.SEASON_SPRING
 ## Chunk ricostruiti nell'ultimo fotogramma (per i test e per misurare il costo).
 var rebuilt_chunks_last_frame: int = 0
 
 var _meshes: Array[MeshInstance2D] = []
+## Una mesh per chunk per le sole piante (si rifà spesso e costa poco).
+var _plant_meshes: Array[MeshInstance2D] = []
 var _chunk_count: int = 0
 var _built_season: int = -1
-var _rebuild_all: bool = true
+## Chunk da rifare per intero (terreno e piante), in ordine di disegno.
+var _pending: PackedInt32Array = PackedInt32Array()
+## Chunk di cui rifare solo la mesh delle piante.
+var _pending_plants: PackedInt32Array = PackedInt32Array()
+## Casella -> indice della pianta, e chunk -> indici delle sue piante.
+var _plant_cell: Dictionary = {}
+var _plants_by_chunk: Dictionary = {}
+## Per ogni pianta: 1 se ha cibo (e quindi mostra fiori o frutti), 0 se no.
+var _plant_has_food: PackedByteArray = PackedByteArray()
+var _plant_count_seen: int = -1
+## Ultimo tick controllato: se il mondo non è avanzato le piante non cambiano.
+var _last_tick: int = -1
 
-## Aggancia il terreno da disegnare e prepara un nodo per ogni chunk.
+## Aggancia il terreno da disegnare e prepara i nodi mesh di ogni chunk.
 @warning_ignore("integer_division")
 func setup(terrain_system: TerrainSystem) -> void:
 	terrain = terrain_system
 	for mesh_instance: MeshInstance2D in _meshes:
 		mesh_instance.free()
 	_meshes.clear()
+	for mesh_instance: MeshInstance2D in _plant_meshes:
+		mesh_instance.free()
+	_plant_meshes.clear()
 	_chunk_count = 0
+	_pending = PackedInt32Array()
+	_pending_plants = PackedInt32Array()
+	_plant_cell.clear()
+	_plants_by_chunk.clear()
+	_plant_has_food = PackedByteArray()
+	_plant_count_seen = -1
+	_last_tick = -1
 	if terrain != null and terrain.map != null:
 		_chunk_count = terrain.map.chunk_count()
 		var per_side: int = terrain.map.chunks_per_side()
@@ -84,33 +128,35 @@ func setup(terrain_system: TerrainSystem) -> void:
 			var mesh_instance: MeshInstance2D = MeshInstance2D.new()
 			mesh_instance.position = Iso.tile_to_screen(float(origin.x), float(origin.y), 0.0)
 			# I chunk più lontani (x + y piccolo) si disegnano prima.
-			mesh_instance.z_index = (chunk % per_side) + (chunk / per_side)
+			mesh_instance.z_index = DepthOrder.z_for(chunk, per_side, DepthOrder.TERRAIN)
 			add_child(mesh_instance)
 			_meshes.append(mesh_instance)
+			var plant_mesh: MeshInstance2D = MeshInstance2D.new()
+			plant_mesh.position = mesh_instance.position
+			plant_mesh.z_index = DepthOrder.z_for(chunk, per_side, DepthOrder.PLANTS)
+			add_child(plant_mesh)
+			_plant_meshes.append(plant_mesh)
 	season = _current_season()
 	_built_season = -1
-	_rebuild_all = true
+	_rebuild_plant_index()
 
 func _process(_delta: float) -> void:
 	rebuilt_chunks_last_frame = 0
 	if terrain == null or terrain.map == null:
 		return
 	var current: int = _current_season()
+	if _built_season < 0:
+		# Primo disegno (o mondo nuovo): si costruisce tutto subito, come prima.
+		season = current
+		_built_season = current
+		_rebuild_everything_now()
+		return
 	if current != _built_season:
 		season = current
 		_built_season = current
-		_rebuild_all = true
-	if _rebuild_all:
-		# Stagione nuova (o mondo nuovo): tutti i chunk hanno colori nuovi.
-		var _dropped: PackedInt32Array = terrain.take_dirty_chunks()
-		_rebuild_all = false
-		for chunk: int in range(_chunk_count):
-			_rebuild_chunk(chunk)
-			rebuilt_chunks_last_frame += 1
-		return
-	for chunk: int in terrain.take_dirty_chunks():
-		_rebuild_chunk(chunk)
-		rebuilt_chunks_last_frame += 1
+		_start_full_rebuild()
+	_collect_changes()
+	_rebuild_pending()
 
 ## Rettangolo del mondo che contiene tutta l'isola disegnata (cime comprese).
 func world_bounds() -> Rect2:
@@ -118,10 +164,63 @@ func world_bounds() -> Rect2:
 		return Rect2()
 	return Iso.map_screen_rect(terrain.map.size, terrain.max_height())
 
-## Vertici e colori della mesh di un chunk, senza toccare la scena: serve al
-## disegno e ai test. Restituisce [PackedVector2Array, PackedColorArray] con un
-## vertice ogni tre di un triangolo, in coordinate locali al chunk.
+## Rettangolo sullo schermo occupato dal chunk (cime comprese): serve a sapere
+## quali chunk si vedono davvero.
+func chunk_screen_rect(chunk: int) -> Rect2:
+	if terrain == null or terrain.map == null or chunk < 0 or chunk >= _chunk_count:
+		return Rect2()
+	var map: TerrainMap = terrain.map
+	var origin: Vector2i = map.chunk_origin(chunk)
+	if origin.x < 0:
+		return Rect2()
+	var width: int = mini(map.chunk_size, map.size - origin.x)
+	var height_cells: int = mini(map.chunk_size, map.size - origin.y)
+	var left: float = Iso.tile_to_screen(float(origin.x), float(origin.y + height_cells), 0.0).x
+	var right: float = Iso.tile_to_screen(float(origin.x + width), float(origin.y), 0.0).x
+	var top: float = Iso.tile_to_screen(float(origin.x), float(origin.y),
+			float(terrain.max_height())).y
+	var bottom: float = Iso.tile_to_screen(float(origin.x + width),
+			float(origin.y + height_cells), 0.0).y
+	return Rect2(left, top, right - left, bottom - top)
+
+## Rettangolo del mondo che la camera sta guardando; vuoto se non c'è camera.
+func visible_world_rect() -> Rect2:
+	if camera == null:
+		return Rect2()
+	var view: Vector2 = camera.get_viewport_rect().size
+	var zoom: Vector2 = camera.zoom
+	if zoom.x <= 0.0 or zoom.y <= 0.0:
+		return Rect2()
+	var size: Vector2 = Vector2(view.x / zoom.x, view.y / zoom.y)
+	return Rect2(camera.get_screen_center_position() - size * 0.5, size)
+
+## Chunk che si vedono adesso, in ordine crescente (senza camera: nessuno).
+func visible_chunks() -> PackedInt32Array:
+	var found: PackedInt32Array = PackedInt32Array()
+	var rect: Rect2 = visible_world_rect()
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return found
+	for chunk: int in range(_chunk_count):
+		if chunk_screen_rect(chunk).intersects(rect):
+			found.append(chunk)
+	return found
+
+## Vertici e colori della mesh di un chunk come si vedono: prima il terreno, poi
+## le sue piante. Serve ai test; il disegno usa le due parti separate.
 func build_chunk_arrays(chunk: int, season_id: int) -> Array:
+	var ground: Array = build_terrain_arrays(chunk, season_id)
+	var plants: Array = build_plant_arrays(chunk, season_id)
+	var vertices: PackedVector2Array = ground[0]
+	var colors: PackedColorArray = ground[1]
+	var plant_vertices: PackedVector2Array = plants[0]
+	var plant_colors: PackedColorArray = plants[1]
+	vertices.append_array(plant_vertices)
+	colors.append_array(plant_colors)
+	return [vertices, colors]
+
+## Vertici e colori del terreno del chunk (decorazioni comprese), in coordinate
+## locali al chunk.
+func build_terrain_arrays(chunk: int, season_id: int) -> Array:
 	var vertices: Array[Vector2] = []
 	var colors: Array[Color] = []
 	if terrain != null and terrain.map != null:
@@ -141,7 +240,30 @@ func build_chunk_arrays(chunk: int, season_id: int) -> Array:
 							origin.y + local_y, origin_screen, season_id)
 	return [PackedVector2Array(vertices), PackedColorArray(colors)]
 
-## Aggiunge una casella: fianchi visibili, tetto e decorazioni.
+## Vertici e colori delle sole piante del chunk, in coordinate locali al chunk:
+## si rifà questa mesh quando il cibo di una pianta compare o sparisce.
+func build_plant_arrays(chunk: int, season_id: int) -> Array:
+	var vertices: Array[Vector2] = []
+	var colors: Array[Color] = []
+	if nature == null or terrain == null or terrain.map == null or not _plants_by_chunk.has(chunk):
+		return [PackedVector2Array(vertices), PackedColorArray(colors)]
+	var map: TerrainMap = terrain.map
+	var origin: Vector2i = map.chunk_origin(chunk)
+	if origin.x < 0:
+		return [PackedVector2Array(vertices), PackedColorArray(colors)]
+	var origin_screen: Vector2 = Iso.tile_to_screen(float(origin.x), float(origin.y), 0.0)
+	for plant: int in _plants_by_chunk[chunk]:
+		var x: int = nature.plant_x[plant]
+		var y: int = nature.plant_y[plant]
+		if not map.in_bounds(x, y) or map.get_biome(x, y) == TerrainMap.BIOME_WATER:
+			continue
+		var z: float = float(map.get_height(x, y))
+		var top_color: Color = TerrainPalette.cell_color(map.get_biome(x, y), season_id, x, y)
+		PlantPainter.append_plant(vertices, colors, x, y, z, origin_screen, season_id,
+				nature.plant_food[plant] > 0, top_color)
+	return [PackedVector2Array(vertices), PackedColorArray(colors)]
+
+## Aggiunge una casella: fianchi visibili, tetto, decorazioni e pianta.
 func _append_cell(vertices: Array[Vector2], colors: Array[Color], map: TerrainMap,
 		x: int, y: int, origin_screen: Vector2, season_id: int) -> void:
 	var cell_height: int = map.get_height(x, y)
@@ -170,7 +292,7 @@ func _append_cell(vertices: Array[Vector2], colors: Array[Color], map: TerrainMa
 		_local(Iso.tile_to_screen(float(x + 1), float(y + 1), z), origin_screen),
 		_local(Iso.tile_to_screen(float(x), float(y + 1), z), origin_screen),
 	]
-	_push_polygon(vertices, colors, top, top_color)
+	MeshPainter.push_polygon(vertices, colors, top, top_color)
 	if water:
 		_append_glint(vertices, colors, x, y, z, origin_screen)
 	elif biome_id == TerrainMap.BIOME_ROCK:
@@ -199,7 +321,7 @@ func _append_side(vertices: Array[Vector2], colors: Array[Color], x: int, y: int
 		_local(Iso.tile_to_screen(far_x, far_y, base), origin_screen),
 		_local(Iso.tile_to_screen(near_x, near_y, base), origin_screen),
 	]
-	_push_polygon(vertices, colors, quad, TerrainPalette.side_color(biome_id, light))
+	MeshPainter.push_polygon(vertices, colors, quad, TerrainPalette.side_color(biome_id, light))
 
 ## Riflesso chiaro sull'acqua: una striscia corta sul tetto della casella.
 func _append_glint(vertices: Array[Vector2], colors: Array[Color], x: int, y: int,
@@ -212,7 +334,7 @@ func _append_glint(vertices: Array[Vector2], colors: Array[Color], x: int, y: in
 			float(y) + GLINT_MIDDLE, z), origin_screen)
 	var down: Vector2 = Vector2(0.0, GLINT_THICKNESS)
 	var strip: Array[Vector2] = [from, to, to + down, from + down]
-	_push_polygon(vertices, colors, strip, TerrainPalette.WATER_GLINT)
+	MeshPainter.push_polygon(vertices, colors, strip, TerrainPalette.WATER_GLINT)
 
 ## Roccia: sasso poligonale sul tetto della casella, con la cima illuminata.
 func _append_rock(vertices: Array[Vector2], colors: Array[Color], x: int, y: int,
@@ -221,8 +343,10 @@ func _append_rock(vertices: Array[Vector2], colors: Array[Color], x: int, y: int
 		return
 	var center: Vector2 = _local(Iso.tile_to_screen(float(x) + Iso.CELL_CENTER,
 			float(y) + Iso.CELL_CENTER, z), origin_screen)
-	_push_polygon(vertices, colors, _offset_points(ROCK_BODY_POINTS, center), TerrainPalette.ROCK_BODY)
-	_push_polygon(vertices, colors, _offset_points(ROCK_CAP_POINTS, center), TerrainPalette.ROCK_TOP)
+	MeshPainter.push_polygon(vertices, colors,
+			MeshPainter.offset_points(ROCK_BODY_POINTS, center), TerrainPalette.ROCK_BODY)
+	MeshPainter.push_polygon(vertices, colors,
+			MeshPainter.offset_points(ROCK_CAP_POINTS, center), TerrainPalette.ROCK_TOP)
 
 ## Cima innevata: tetto più piccolo e bianco sopra la neve.
 func _append_snow_cap(vertices: Array[Vector2], colors: Array[Color], x: int, y: int,
@@ -235,7 +359,7 @@ func _append_snow_cap(vertices: Array[Vector2], colors: Array[Color], x: int, y:
 		_local(Iso.tile_to_screen(float(x) + high, float(y) + high, z), origin_screen),
 		_local(Iso.tile_to_screen(float(x) + low, float(y) + high, z), origin_screen),
 	]
-	_push_polygon(vertices, colors, cap, TerrainPalette.SNOW_CAP)
+	MeshPainter.push_polygon(vertices, colors, cap, TerrainPalette.SNOW_CAP)
 
 ## Albero low-poly con ombra: tronco quadrato, chioma a triangolo e la metà
 ## destra in ombra (come l'esempio di stile).
@@ -249,16 +373,17 @@ func _append_tree(vertices: Array[Vector2], colors: Array[Color], x: int, y: int
 			* TerrainPalette.hash01(x, y, TerrainPalette.SALT_TREE_SCALE)
 	var base_point: Vector2 = _local(Iso.tile_to_screen(float(x) + Iso.CELL_CENTER + offset_x,
 			float(y) + Iso.CELL_CENTER + offset_y, z), origin_screen)
-	_append_ellipse(vertices, colors, base_point + Vector2(TREE_SHADOW_X * tree_scale, 0.0),
+	MeshPainter.append_ellipse(vertices, colors,
+			base_point + Vector2(TREE_SHADOW_X * tree_scale, 0.0),
 			Vector2(TREE_SHADOW_HALF_X * tree_scale, TREE_SHADOW_HALF_Y * tree_scale),
-			TerrainPalette.shadow_color(top_color))
+			TerrainPalette.shadow_color(top_color), SHADOW_SEGMENTS)
 	var trunk: Array[Vector2] = [
 		base_point + Vector2(-TREE_TRUNK_HALF * tree_scale, 0.0),
 		base_point + Vector2(TREE_TRUNK_HALF * tree_scale, 0.0),
 		base_point + Vector2(TREE_TRUNK_HALF * tree_scale, -TREE_TRUNK_HEIGHT * tree_scale),
 		base_point + Vector2(-TREE_TRUNK_HALF * tree_scale, -TREE_TRUNK_HEIGHT * tree_scale),
 	]
-	_push_polygon(vertices, colors, trunk, TerrainPalette.TRUNK_COLOR)
+	MeshPainter.push_polygon(vertices, colors, trunk, TerrainPalette.TRUNK_COLOR)
 	var apex: Vector2 = base_point + Vector2(0.0, -TREE_APEX * tree_scale)
 	var left: Vector2 = base_point + Vector2(-TREE_CROWN_HALF * tree_scale,
 			-TREE_CROWN_BASE * tree_scale)
@@ -267,42 +392,11 @@ func _append_tree(vertices: Array[Vector2], colors: Array[Color], x: int, y: int
 	var alternate: bool = TerrainPalette.hash01(x, y, TerrainPalette.SALT_TREE_LEAVES) \
 			>= LEAF_ALTERNATE_FROM
 	var leaves: Color = TerrainPalette.leaf_color(season_id, alternate)
-	_push_triangle(vertices, colors, apex, right, left, leaves)
+	MeshPainter.push_triangle(vertices, colors, apex, right, left, leaves)
 	var inner: Vector2 = base_point + Vector2(TREE_CROWN_INNER_X * tree_scale,
 			-TREE_CROWN_INNER_Y * tree_scale)
-	_push_triangle(vertices, colors, apex, right, inner,
+	MeshPainter.push_triangle(vertices, colors, apex, right, inner,
 			TerrainPalette.darkened(leaves, TerrainPalette.LEAF_SHADE))
-
-## Ellisse piena a spicchi, usata per l'ombra degli alberi.
-func _append_ellipse(vertices: Array[Vector2], colors: Array[Color], center: Vector2,
-		radii: Vector2, color: Color) -> void:
-	var previous: Vector2 = center + Vector2(radii.x, 0.0)
-	for step: int in range(1, SHADOW_SEGMENTS + 1):
-		var angle: float = TAU * float(step) / float(SHADOW_SEGMENTS)
-		var current: Vector2 = center + Vector2(cos(angle) * radii.x, sin(angle) * radii.y)
-		_push_triangle(vertices, colors, center, previous, current, color)
-		previous = current
-
-func _push_triangle(vertices: Array[Vector2], colors: Array[Color], a: Vector2, b: Vector2,
-		c: Vector2, color: Color) -> void:
-	vertices.append(a)
-	vertices.append(b)
-	vertices.append(c)
-	colors.append(color)
-	colors.append(color)
-	colors.append(color)
-
-## Triangola un poligono convesso a ventaglio dal primo vertice.
-func _push_polygon(vertices: Array[Vector2], colors: Array[Color], points: Array[Vector2],
-		color: Color) -> void:
-	for i: int in range(1, points.size() - 1):
-		_push_triangle(vertices, colors, points[0], points[i], points[i + 1], color)
-
-static func _offset_points(points: PackedVector2Array, center: Vector2) -> Array[Vector2]:
-	var moved: Array[Vector2] = []
-	for point: Vector2 in points:
-		moved.append(center + point)
-	return moved
 
 static func _local(point: Vector2, origin_screen: Vector2) -> Vector2:
 	return point - origin_screen
@@ -312,17 +406,166 @@ func _current_season() -> int:
 		return season
 	return clock.season()
 
+# --- ricostruzione dei chunk -------------------------------------------------
+
+## Primo disegno o mondo nuovo: tutti i chunk in un colpo (l'avvio lento è la
+## voce O2 di `OTTIMIZZAZIONI.md`, non questa).
+func _rebuild_everything_now() -> void:
+	_pending = PackedInt32Array()
+	_pending_plants = PackedInt32Array()
+	var _dropped: PackedInt32Array = terrain.take_dirty_chunks()
+	for chunk: int in range(_chunk_count):
+		_rebuild_chunk(chunk)
+		rebuilt_chunks_last_frame += 1
+
+## Stagione nuova: si rifà tutto, ma due chunk per fotogramma e prima quelli
+## che si vedono.
+func _start_full_rebuild() -> void:
+	_pending = PackedInt32Array()
+	_pending_plants = PackedInt32Array()
+	var _dropped: PackedInt32Array = terrain.take_dirty_chunks()
+	_pending = _visible_first_order()
+
+## Ordine di ricostruzione: prima i chunk che si vedono (dal centro della vista
+## in fuori), poi gli altri dal più lontano.
+func _visible_first_order() -> PackedInt32Array:
+	var visible: PackedInt32Array = visible_chunks()
+	var order: Array[int] = []
+	var centre: Vector2 = visible_world_rect().get_center()
+	var sorted_visible: Array[int] = []
+	for chunk: int in visible:
+		sorted_visible.append(chunk)
+	sorted_visible.sort_custom(func(first: int, second: int) -> bool:
+		var first_centre: Vector2 = chunk_screen_rect(first).get_center()
+		var second_centre: Vector2 = chunk_screen_rect(second).get_center()
+		return first_centre.distance_squared_to(centre) < second_centre.distance_squared_to(centre))
+	for chunk: int in sorted_visible:
+		order.append(chunk)
+	for chunk: int in range(_chunk_count):
+		if not visible.has(chunk):
+			order.append(chunk)
+	var result: PackedInt32Array = PackedInt32Array()
+	result.resize(order.size())
+	for i: int in range(order.size()):
+		result[i] = order[i]
+	return result
+
+## Raccoglie i cambiamenti da ridisegnare: chunk sporchi del terreno e piante il
+## cui cibo è comparso o sparito. Se il mondo non è avanzato non guarda niente.
+func _collect_changes() -> void:
+	if clock != null:
+		if clock.tick == _last_tick:
+			return
+		_last_tick = clock.tick
+	_scan_plants()
+	for chunk: int in terrain.take_dirty_chunks():
+		_enqueue(chunk)
+
+## Confronta il cibo delle piante con quello già disegnato: solo quando una
+## pianta passa da «con cibo» a «senza» (o viceversa) la mesh delle piante del
+## suo chunk va rifatta.
+func _scan_plants() -> void:
+	if nature == null or terrain == null or terrain.map == null:
+		return
+	var count: int = nature.plant_count()
+	if count != _plant_count_seen:
+		_rebuild_plant_index()
+		for chunk: int in _plants_by_chunk:
+			_enqueue_plants(int(chunk))
+		return
+	var map: TerrainMap = terrain.map
+	for plant: int in range(count):
+		var has_food: int = 1 if nature.plant_food[plant] > 0 else 0
+		if _plant_has_food[plant] == has_food:
+			continue
+		_plant_has_food[plant] = has_food
+		_enqueue_plants(map.chunk_of(nature.plant_x[plant], nature.plant_y[plant]))
+
+## Indice casella -> pianta, chunk -> piante e stato «con cibo» di ognuna: si
+## rifà solo quando il numero di piante cambia (generazione o comando divino).
+func _rebuild_plant_index() -> void:
+	_plant_cell.clear()
+	_plants_by_chunk.clear()
+	if nature == null or terrain == null or terrain.map == null:
+		_plant_has_food = PackedByteArray()
+		_plant_count_seen = -1
+		return
+	var count: int = nature.plant_count()
+	_plant_has_food.resize(count)
+	var map: TerrainMap = terrain.map
+	for plant: int in range(count):
+		var x: int = nature.plant_x[plant]
+		var y: int = nature.plant_y[plant]
+		_plant_cell[Vector2i(x, y)] = plant
+		_plant_has_food[plant] = 1 if nature.plant_food[plant] > 0 else 0
+		var chunk: int = map.chunk_of(x, y)
+		if chunk < 0:
+			continue
+		if not _plants_by_chunk.has(chunk):
+			_plants_by_chunk[chunk] = PackedInt32Array()
+		var list: PackedInt32Array = _plants_by_chunk[chunk]
+		list.append(plant)
+		_plants_by_chunk[chunk] = list
+	_plant_count_seen = count
+
+## Indice della pianta che sta su una casella, -1 se non c'è: serve
+## all'interfaccia per sapere cosa cresce su una casella.
+func plant_at(x: int, y: int) -> int:
+	return int(_plant_cell.get(Vector2i(x, y), -1))
+
+func _enqueue(chunk: int) -> void:
+	if chunk < 0 or chunk >= _chunk_count or _pending.has(chunk):
+		return
+	_pending.append(chunk)
+
+## Chunk di cui rifare solo le piante (costa molto meno che rifare il terreno).
+func _enqueue_plants(chunk: int) -> void:
+	if chunk < 0 or chunk >= _chunk_count or _pending_plants.has(chunk):
+		return
+	_pending_plants.append(chunk)
+
+## Al massimo MAX_CHUNKS_PER_FRAME chunk per fotogramma, prima quelli da rifare
+## per intero (la stagione) e poi le sole piante: il gioco resta fluido anche
+## quando cambia la stagione.
+func _rebuild_pending() -> void:
+	var done: int = 0
+	while done < MAX_CHUNKS_PER_FRAME and not _pending.is_empty():
+		var chunk: int = _pending[0]
+		_pending.remove_at(0)
+		_rebuild_chunk(chunk)
+		rebuilt_chunks_last_frame += 1
+		done += 1
+	while done < MAX_CHUNKS_PER_FRAME and not _pending_plants.is_empty():
+		var chunk: int = _pending_plants[0]
+		_pending_plants.remove_at(0)
+		_rebuild_plant_chunk(chunk)
+		rebuilt_chunks_last_frame += 1
+		done += 1
+
+## Il chunk per intero: terreno e piante (una stagione nuova cambia tutti e due).
 func _rebuild_chunk(chunk: int) -> void:
 	if chunk < 0 or chunk >= _meshes.size():
 		return
-	var arrays: Array = build_chunk_arrays(chunk, season)
+	_apply_arrays(_meshes[chunk], build_terrain_arrays(chunk, season))
+	_rebuild_plant_chunk(chunk)
+
+## Solo la mesh delle piante di un chunk.
+func _rebuild_plant_chunk(chunk: int) -> void:
+	if chunk < 0 or chunk >= _plant_meshes.size():
+		return
+	_apply_arrays(_plant_meshes[chunk], build_plant_arrays(chunk, season))
+
+## Mette vertici e colori in una mesh (o la svuota, se non c'è niente).
+func _apply_arrays(mesh_instance: MeshInstance2D, arrays: Array) -> void:
 	var vertices: PackedVector2Array = arrays[0]
 	var colors: PackedColorArray = arrays[1]
+	mesh_instance.mesh = null
+	if vertices.is_empty():
+		return
+	var mesh_arrays: Array = []
+	mesh_arrays.resize(Mesh.ARRAY_MAX)
+	mesh_arrays[Mesh.ARRAY_VERTEX] = vertices
+	mesh_arrays[Mesh.ARRAY_COLOR] = colors
 	var mesh: ArrayMesh = ArrayMesh.new()
-	if vertices.size() > 0:
-		var mesh_arrays: Array = []
-		mesh_arrays.resize(Mesh.ARRAY_MAX)
-		mesh_arrays[Mesh.ARRAY_VERTEX] = vertices
-		mesh_arrays[Mesh.ARRAY_COLOR] = colors
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh_arrays)
-	_meshes[chunk].mesh = mesh
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh_arrays)
+	mesh_instance.mesh = mesh

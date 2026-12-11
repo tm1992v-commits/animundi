@@ -4,7 +4,11 @@
 - **PARTE 1 (questa sessione)**: punti 1 (disegno: case, piazza, magazzino, piante nello stile approvato, persone), 2
   (stagioni senza scatti, O1) e 5 solo per `--days=N` e `--select=nearest` (senza scheda: basta evidenziare la persona).
   Test della parte 1 in `tests/test_people_render.gd`. **Codice entro il passo 25, rapporto entro il passo 110.**
-- **PARTE 2 (sessione «segue»)**: punti 3, 4, il resto del 5 e il 6.
+- **PARTE 2**: punti 3, 4, il resto del 5 e il 6. La parte 1 è FATTA e verificata dal direttore (167 test): non
+  rifarla. In più: (a) all'avvio la camera parte **centrata sulla piazza del villaggio** con uno zoom in cui le persone
+  si vedono (circa 2.5 su 1280×720, adattato alla finestra); il pulsante «Isola intera» la riporta alla vista
+  d'insieme; (b) modalità foto `--zoom=Z`. Test in `tests/test_people_ui.gd`. **Codice entro il passo 25, rapporto
+  entro il passo 110.**
 Nota: le API di `LifeSystem` sono `alive_ids, alive_count, person_info, person_at, nearest_person, houses,
 village_info, stats`; la natura ha `plant_count, plant_position, plant_food` (tabella) e `max_food`.
 
