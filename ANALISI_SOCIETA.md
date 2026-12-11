@@ -196,3 +196,23 @@ aggiunge una riga in `COPYRIGHT.md`.
 **Conclusione:** non esiste un addon Godot già pronto per la simulazione sociale. La strada migliore è riscrivere in
 GDScript, nel nostro formato a tabelle, le idee migliori di TDRS, Neighborly, Talk of the Town e Unciv, e portare
 Tracery per i testi. Così il codice resta leggero, deterministico e tutto AGPL.
+
+## 10. Giochi open source, itch.io e Asset Library di Godot (seconda ricerca, 11/12)
+Non esiste un god sim o un colony sim in Godot 4 completo e con una licenza adatta da riusare così com'è [N.D.].
+
+| Progetto | Licenza | Uso proposto | Per quale passo |
+|---|---|---|---|
+| [colony-sim-tutorial](https://github.com/davisbrandon02/colony-sim-tutorial) (Godot 4) | MIT | studiare, poi eventualmente copiare pezzi: lavori e spostamenti dei coloni | 7e (lavori visibili) |
+| [Ingnomia](https://github.com/rschurade/Ingnomia) (C++) | **AGPL-3.0 come noi**: il codice si può anche copiare (con i crediti); la grafica NO (è di Gnomoria, un gioco commerciale) | studiare: lavori, colonie grandi | 7e, espansione |
+| [Serfdom](https://github.com/joshmitcho/Serfdom) (Godot 4) | GPL-3.0 | studiare: rapporti coi paesani, rivolta contro il re | S2, politica |
+| [Space Station 14](https://github.com/space-wizards/space-station-14) (C#) | codice MIT; grafica CC BY-SA 3.0 e in parte NC (esclusa) | studiare: ruoli, sicurezza, arresti, crimini | S2, giustizia |
+| [Widelands](https://github.com/widelands/widelands) (C++) | GPL-2.0-or-later | studiare: lavoratori, filiere, strade | economia |
+| [Veloren](https://gitlab.com/veloren/veloren) (Rust) | GPL-3.0-or-later | studiare: villaggi simulati «a numeri» lontano dal giocatore | S3 (popolo aggregato) |
+| [Microverse](https://github.com/KsanaDock/Microverse) (Godot 4) | codice MIT; grafica esclusa | studiare solo come salva la memoria; dipende da un'API di IA a pagamento: non è il nostro modello | — |
+| Dialogue Manager (MIT) | MIT | forse più avanti, per i dialoghi nell'interfaccia | dopo |
+| LimboAI, State Charts, plugin di salvataggio (MIT) | MIT | **non usare**: lavorano a nodi; il nostro salvataggio deterministico c'è già e funziona | — |
+| Grafica LPC | CC BY-SA 3.0 oppure GPL-3.0 (si può scegliere GPL-3.0) | **non usare per ora**: è pixel art vista dall'alto e stonerebbe con il nostro stile (sprite isometrici da modelli 3D Kenney) | — |
+| OpenTTD (GPL-2.0-only), Simutrans (Artistic), Breakpoint (senza licenza), Mindustry e Gaia Maker (fuori tema) | — | esclusi | — |
+
+**Conclusione:** nessun download a mano serve. Per i lavori visibili (7e) e per la giustizia (S2) studiamo il codice di
+colony-sim-tutorial, Ingnomia, Serfdom e Space Station 14; per S3 Veloren e Unciv.
