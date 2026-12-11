@@ -1,5 +1,5 @@
 # Stato di Animundi
-*Aggiornato: 10/12/2026*
+*Aggiornato: 11/12/2026 notte*
 
 ## Fatto
 - 10/12: analisi fase 1 (`ANALISI_FASE_1.md`), nome Animundi, icona `progetto/icon.svg` (disegnata da Claude in SVG),
@@ -20,10 +20,20 @@
   1280×720, 1920×1080 in `docs/screenshots/`. Analisi AI in bozza: `ANALISI_AI.md` (da approvare).
 - 11/12: pubblicato su GitHub (pubblico, AGPL), README in inglese.
 
+- 11/12 notte (Carmelo dorme, autorizzazione piena): `OTTIMIZZAZIONI.md` (IT/EN); compito 4a natura (380 piante
+  commestibili, ricrescita per stagione); 4b persone e villaggio (24 fondatori, famiglie, bisogni, nascite, morti);
+  4b2 percorsi veri con AStarGrid2D (prima 11 su 24 morivano di fame bloccate) + bilanciamento (60 anni, 3 semi:
+  48-71 vivi); 4c disegno di villaggio/persone/piante (stile approvato) e interfaccia (scheda persona, Segui,
+  Cronaca, Libro degli interventi, Guarisci/Ferisci/Elimina, italiano/inglese, camera sul villaggio). **182/182 test.**
+- 11/12 notte: analisi grafica (`ANALISI_GRAFICA.md`) + prototipo sprite approvato: fabbrica Blender
+  (`strumenti/fabbrica_sprite/`), pecora CC0 Quaternius, 300 pecore = ~1 ms per fotogramma (`progetto/prototipi/sprite/RISULTATI.md`).
+
 ## PROSSIMA SESSIONE
-- Carmelo: provare con ▶️ in Godot (mouse) e dire cosa ne pensa; approvare `ANALISI_AI.md`.
-- FPS reali con la grafica: non ancora misurati (le foto escono dopo 30 fotogrammi).
-- Prossimo blocco: persone (identità, bisogni con utility AI, famiglie, nascita/morte).
-- Quando c'è l'interfaccia: voce «Codice sorgente» nel menu (AGPL, sezione 13).
-- Compito 3: terreno a chunk + grafica isometrica + scena da aprire in Godot (primo test per Carmelo).
+- **Partita di prova di Carmelo**: ▶️ in Godot. La camera parte sul villaggio; toccare/cliccare una persona apre la
+  scheda; «Cronaca», «Libro degli interventi», «Isola intera»; Italiano/English in alto a destra.
+- Prestazioni: a 1000x il cambio di stagione dava 42 fotogrammi lenti in 20 s (ogni chunk ~17-20 ms): compito 4d in
+  corso/fatto (vedi sotto). A velocità normali non si nota.
+- Da approvare da Carmelo: `ANALISI_AI.md`, `ANALISI_GRAFICA.md` §9 (estendere gli sprite?), idee in `IDEE_MECCANICHE.md`.
+- Non verificato: tocco su un vero touchscreen, Raspberry Pi, salvataggio della lingua dopo il riavvio.
+- Quando c'è il menu: voce «Codice sorgente» (AGPL, sezione 13).
 - Da sapere: un Godot di prova appeso (PID 6659, dal 10/12 23:57) non è stato chiuso: chiuderlo con ok.
