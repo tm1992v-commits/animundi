@@ -71,9 +71,12 @@ const SELECT_ARROW_HALF: float = 3.2
 const SELECT_ARROW_HEIGHT: float = 5.0
 const SELECT_ARROW_GAP: float = 3.0
 
-## Effetti dei poteri divini: durata in secondi di tempo reale (si vedono anche
-## col mondo in pausa) e tipi, uno per evento `divine_*` del registro.
-const EFFECT_SECONDS: float = 1.5
+## Effetti dei poteri divini. Le misure sono in **pixel dello schermo**, non in
+## unità del mondo: l'effetto deve essere grande uguale a qualunque zoom (a
+## 480×320 la figurina è alta 13 pixel, sul monitor 30, e chi guarda deve capire
+## subito che è successo qualcosa). Il disegno divide per lo zoom corrente.
+## Durata in secondi di tempo reale: si vede anche col mondo in pausa.
+const EFFECT_SECONDS: float = 2.0
 const EFFECT_HEAL: int = 0
 const EFFECT_HARM: int = 1
 const EFFECT_KILL: int = 2
@@ -82,43 +85,66 @@ const EFFECT_NONE: int = -1
 const EVENT_HEAL: String = "divine_heal"
 const EVENT_HARM: String = "divine_harm"
 const EVENT_KILL: String = "divine_kill"
+## Diametro minimo (pixel di schermo) dell'alone di un effetto: sotto i 40 pixel
+## non si legge, quindi l'alone non scende mai lì.
+const EFFECT_MIN_DIAMETER_PX: float = 40.0
+## Quanti lati hanno gli anelli e i lampi disegnati (poligoni, nessuna immagine).
+const HEAL_SEGMENTS: int = 12
+const HARM_SEGMENTS: int = 10
 
-## Guarisci: alone verde-dorato che pulsa attorno alla figurina, con scintille
-## che salgono.
+## Guarisci: colonna di luce dorata dall'alto, anello verde-dorato spesso che si
+## allarga e scintille che salgono.
 const HEAL_COLOR: Color = Color("#8FE06A")
 const HEAL_GOLD: Color = Color("#FFE070")
-const HEAL_SEGMENTS: int = 12
-const HEAL_RING_RADII: Vector2 = Vector2(7.0, 3.0)
-const HEAL_RING_CENTRE_Y: float = -6.0
-const HEAL_GROWTH: float = 0.8
+const HEAL_HALO_RADIUS_PX: float = 21.0
+const HEAL_HALO_GROWTH_PX: float = 9.0
+const HEAL_HALO_ALPHA: float = 0.34
+const HEAL_RING_RADIUS_PX: float = 22.0
+const HEAL_RING_GROWTH_PX: float = 13.0
+const HEAL_RING_WIDTH_PX: float = 3.2
 const HEAL_PULSES: float = 2.5
-const HEAL_RING_WIDTH: float = 1.4
-const HEAL_HALO_ALPHA: float = 0.30
-const HEAL_SPARKS: int = 5
-const HEAL_SPARK_RISE: float = 17.0
-const HEAL_SPARK_SPREAD: float = 11.0
-const HEAL_SPARK_HALF: float = 1.1
-const HEAL_SPARK_HEIGHT: float = 2.4
-const HEAL_SPARK_ALPHA: float = 0.9
+const HEAL_BEAM_HALF_PX: float = 8.0
+const HEAL_BEAM_CORE_HALF_PX: float = 3.0
+const HEAL_BEAM_ALPHA: float = 0.20
+const HEAL_BEAM_CORE_ALPHA: float = 0.34
+const HEAL_SPARKS: int = 8
+const HEAL_SPARK_RISE_PX: float = 36.0
+const HEAL_SPARK_SPREAD_PX: float = 26.0
+const HEAL_SPARK_HALF_PX: float = 2.4
+const HEAL_SPARK_HEIGHT_PX: float = 4.4
+const HEAL_SPARK_ALPHA: float = 0.95
 
-## Ferisci: lampo rosso e figurina che trema un attimo.
+## Ferisci: lampo rosso pieno (quasi opaco il primo mezzo secondo), schegge a
+## raggiera e figurina che trema più ampio.
 const HARM_COLOR: Color = Color("#E23A3A")
-const HARM_SEGMENTS: int = 10
-const HARM_RADII: Vector2 = Vector2(3.8, 7.2)
-const HARM_CENTRE_Y: float = -7.0
-const HARM_FLASH_SECONDS: float = 0.7
-const HARM_FLASH_ALPHA: float = 0.55
-const SHAKE_SECONDS: float = 0.9
-const SHAKE_SPEED: float = 46.0
-const SHAKE_WIDTH: float = 1.6
+const HARM_CORE_COLOR: Color = Color("#FF6B4A")
+const HARM_FLASH_RADIUS_PX: float = 21.0
+const HARM_FLASH_FULL_SECONDS: float = 0.5
+const HARM_FLASH_SECONDS: float = 1.0
+const HARM_FLASH_ALPHA: float = 0.92
+const HARM_SHARDS: int = 4
+const HARM_SHARD_INNER_PX: float = 12.0
+const HARM_SHARD_OUTER_PX: float = 28.0
+const HARM_SHARD_HALF_PX: float = 2.2
+const SHAKE_SECONDS: float = 1.0
+const SHAKE_SPEED: float = 44.0
+const SHAKE_PIXELS: float = 3.5
 
-## Elimina: lampo bianco-grigio e figurina che sfuma via.
-const KILL_COLOR: Color = Color("#EDEDF2")
-const KILL_RADII: Vector2 = Vector2(4.6, 8.8)
-const KILL_CENTRE_Y: float = -7.8
+## Elimina: lampo bianco forte, anello grigio che si allarga e figurina che sale
+## e sfuma come un'anima.
+const KILL_COLOR: Color = Color("#F2F2F7")
+const KILL_RING_COLOR: Color = Color("#B9BCC8")
+const KILL_FLASH_RADIUS_PX: float = 25.0
 const KILL_FLASH_SECONDS: float = 0.45
-const KILL_FLASH_ALPHA: float = 0.60
-const KILL_FADE_SECONDS: float = 1.1
+const KILL_FLASH_ALPHA: float = 0.95
+const KILL_RING_RADIUS_PX: float = 16.0
+const KILL_RING_GROWTH_PX: float = 26.0
+const KILL_RING_WIDTH_PX: float = 3.0
+const KILL_RISE_PX: float = 34.0
+const KILL_FADE_SECONDS: float = 1.5
+## Altezza della figurina in unità del mondo (corpo più testa): serve al fascio
+## di luce, che è «due volte la figurina» e quindi segue la sua misura.
+const FIGURE_HEIGHT: float = BODY_HEIGHT + HEAD_RADIUS * 2.0
 ## Sali dell'hash per la posizione delle scintille.
 const SALT_SPARK_X: int = 71
 const SALT_SPARK_PHASE: int = 72
@@ -266,9 +292,13 @@ class PersonLayer:
 		draw_colored_polygon(arrow, SELECT_COLOR)
 
 ## Strato degli effetti dei poteri divini: un solo nodo, disegnato sopra tutte le
-## figurine. Un lampo di un secondo e mezzo che passa sopra una figura più vicina
-## non dà fastidio; in cambio l'effetto si vede sempre, anche per una persona
-## ormai morta, che non sta più in nessun gruppo di chunk.
+## figurine. Un lampo di due secondi che passa sopra una figura più vicina non dà
+## fastidio; in cambio l'effetto si vede sempre, anche per una persona ormai
+## morta, che non sta più in nessun gruppo di chunk.
+##
+## Le misure sono in pixel di schermo: ogni misura viene divisa per lo zoom della
+## camera (`px` = unità del mondo per pixel di schermo), così l'effetto è grande
+## uguale a qualunque zoom e resta leggibile anche a 480×320.
 class FxLayer:
 	extends Node2D
 	## Effetti da disegnare in questo fotogramma.
@@ -285,75 +315,130 @@ class FxLayer:
 			var at: Vector2 = entry["point"]
 			var scale: float = float(entry["scale"])
 			var progress: float = float(entry["progress"])
+			var px: float = float(entry["px"])
 			match int(entry["kind"]):
 				PeopleRenderer.EFFECT_HEAL:
-					_draw_heal(at, scale, progress, int(entry["id"]))
+					_draw_heal(at, scale, progress, px, int(entry["id"]))
 				PeopleRenderer.EFFECT_HARM:
-					_draw_harm(at, scale, progress)
+					_draw_harm(at, scale, progress, px)
 				PeopleRenderer.EFFECT_KILL:
-					_draw_kill(at, scale, progress, entry["body"] as Color,
+					_draw_kill(at, scale, progress, px, entry["body"] as Color,
 							entry["skin"] as Color)
 
-	## Guarisci: alone verde-dorato che pulsa, anello dorato che si allarga e
-	## scintille che salgono attorno alla figurina.
-	func _draw_heal(at: Vector2, scale: float, progress: float, id: int) -> void:
+	## Guarisci: colonna di luce dorata dall'alto, alone e anello verde-dorato che
+	## si allarga, scintille che salgono.
+	func _draw_heal(at: Vector2, scale: float, progress: float, px: float, id: int) -> void:
 		var fade: float = 1.0 - progress
 		var pulse: float = 0.5 + 0.5 * sin(progress * TAU * PeopleRenderer.HEAL_PULSES)
-		var centre: Vector2 = at + Vector2(0.0, PeopleRenderer.HEAL_RING_CENTRE_Y * scale)
-		var radii: Vector2 = PeopleRenderer.HEAL_RING_RADII * scale \
-				* (1.0 + PeopleRenderer.HEAL_GROWTH * progress)
-		var shape: PackedVector2Array = PeopleRenderer.ellipse_points(centre, radii,
-				PeopleRenderer.HEAL_SEGMENTS)
-		draw_colored_polygon(shape, _alpha(PeopleRenderer.HEAL_COLOR,
-				PeopleRenderer.HEAL_HALO_ALPHA * fade * (0.5 + pulse)))
+		var figure: float = PeopleRenderer.FIGURE_HEIGHT * scale
+		# Colonna di luce: alta due volte la figurina, dalla testa in su.
+		var top: Vector2 = at + Vector2(0.0, -figure * 2.0)
+		var beam: float = PeopleRenderer.HEAL_BEAM_ALPHA * fade * (0.7 + 0.3 * pulse)
+		_quad(at.x, at.y, PeopleRenderer.HEAL_BEAM_HALF_PX * px, top.y,
+				PeopleRenderer.HEAL_GOLD, beam)
+		_quad(at.x, at.y, PeopleRenderer.HEAL_BEAM_CORE_HALF_PX * px, top.y,
+				PeopleRenderer.HEAL_COLOR, PeopleRenderer.HEAL_BEAM_CORE_ALPHA * fade)
+		# Alone attorno alla figurina.
+		var centre: Vector2 = at + Vector2(0.0, -figure * 0.5)
+		var halo: Vector2 = Vector2(PeopleRenderer.HEAL_HALO_RADIUS_PX
+				+ PeopleRenderer.HEAL_HALO_GROWTH_PX * progress,
+				(PeopleRenderer.HEAL_HALO_RADIUS_PX
+				+ PeopleRenderer.HEAL_HALO_GROWTH_PX * progress) * 0.55) * px
+		draw_colored_polygon(PeopleRenderer.ellipse_points(centre, halo,
+				PeopleRenderer.HEAL_SEGMENTS), _alpha(PeopleRenderer.HEAL_COLOR,
+				PeopleRenderer.HEAL_HALO_ALPHA * fade * (0.6 + 0.4 * pulse)))
+		# Anello spesso che si allarga.
+		var ring: float = (PeopleRenderer.HEAL_RING_RADIUS_PX
+				+ PeopleRenderer.HEAL_RING_GROWTH_PX * progress) * px
+		var shape: PackedVector2Array = PeopleRenderer.ellipse_points(centre,
+				Vector2(ring, ring * 0.5), PeopleRenderer.HEAL_SEGMENTS)
 		draw_polyline(_closed(shape), _alpha(PeopleRenderer.HEAL_GOLD,
-				fade * (0.4 + 0.6 * pulse)), PeopleRenderer.HEAL_RING_WIDTH * scale)
+				fade * (0.55 + 0.45 * pulse)), PeopleRenderer.HEAL_RING_WIDTH_PX * px)
+		# Scintille: ognuna parte in un momento suo e sale.
 		for index: int in range(PeopleRenderer.HEAL_SPARKS):
-			# Ogni scintilla parte in un momento suo e sale sempre più su.
 			var shift: float = float(index) / float(PeopleRenderer.HEAL_SPARKS)
-			var climb: float = fmod(progress * 1.6 + shift, 1.0)
+			var climb: float = fmod(progress * 1.8 + shift, 1.0)
 			var x: float = (TerrainPalette.hash01(id, index, SALT_SPARK_X) - 0.5) \
-					* PeopleRenderer.HEAL_SPARK_SPREAD * scale
-			var base: Vector2 = at + Vector2(x,
-					-PeopleRenderer.HEAL_SPARK_RISE * climb * scale)
+					* PeopleRenderer.HEAL_SPARK_SPREAD_PX * px
+			var base: Vector2 = at + Vector2(x, -PeopleRenderer.HEAL_SPARK_RISE_PX
+					* climb * px - figure * 0.4)
 			draw_colored_polygon(PackedVector2Array([
-				base + Vector2(-PeopleRenderer.HEAL_SPARK_HALF * scale, 0.0),
-				base + Vector2(PeopleRenderer.HEAL_SPARK_HALF * scale, 0.0),
-				base + Vector2(0.0, -PeopleRenderer.HEAL_SPARK_HEIGHT * scale),
+				base + Vector2(-PeopleRenderer.HEAL_SPARK_HALF_PX * px, 0.0),
+				base + Vector2(PeopleRenderer.HEAL_SPARK_HALF_PX * px, 0.0),
+				base + Vector2(0.0, -PeopleRenderer.HEAL_SPARK_HEIGHT_PX * px),
 			]), _alpha(PeopleRenderer.HEAL_GOLD, PeopleRenderer.HEAL_SPARK_ALPHA * fade))
 
-	## Ferisci: lampo rosso sopra la figurina che si spegne in mezzo secondo.
-	func _draw_harm(at: Vector2, scale: float, progress: float) -> void:
+	## Ferisci: lampo rosso pieno che si spegne e schegge che escono a raggiera.
+	func _draw_harm(at: Vector2, scale: float, progress: float, px: float) -> void:
 		var elapsed: float = progress * PeopleRenderer.EFFECT_SECONDS
-		var flash: float = 1.0 - clampf(elapsed / PeopleRenderer.HARM_FLASH_SECONDS, 0.0, 1.0)
-		if flash <= 0.0:
-			return
-		var centre: Vector2 = at + Vector2(0.0, PeopleRenderer.HARM_CENTRE_Y * scale)
-		var radii: Vector2 = PeopleRenderer.HARM_RADII * scale * (1.0 + 0.5 * (1.0 - flash))
-		var shape: PackedVector2Array = PeopleRenderer.ellipse_points(centre, radii,
-				PeopleRenderer.HARM_SEGMENTS)
-		draw_colored_polygon(shape, _alpha(PeopleRenderer.HARM_COLOR,
-				PeopleRenderer.HARM_FLASH_ALPHA * flash))
-		draw_polyline(_closed(shape), _alpha(PeopleRenderer.HARM_COLOR, flash),
-				PeopleRenderer.HEAL_RING_WIDTH * scale)
+		var figure: float = PeopleRenderer.FIGURE_HEIGHT * scale
+		var centre: Vector2 = at + Vector2(0.0, -figure * 0.5)
+		var flash: float = 1.0
+		if elapsed > PeopleRenderer.HARM_FLASH_FULL_SECONDS:
+			flash = 1.0 - clampf((elapsed - PeopleRenderer.HARM_FLASH_FULL_SECONDS)
+					/ (PeopleRenderer.HARM_FLASH_SECONDS - PeopleRenderer.HARM_FLASH_FULL_SECONDS),
+					0.0, 1.0)
+		if flash > 0.0:
+			var radii: Vector2 = Vector2(PeopleRenderer.HARM_FLASH_RADIUS_PX,
+					PeopleRenderer.HARM_FLASH_RADIUS_PX * 1.25) * px
+			draw_colored_polygon(PeopleRenderer.ellipse_points(centre, radii,
+					PeopleRenderer.HARM_SEGMENTS), _alpha(PeopleRenderer.HARM_COLOR,
+					PeopleRenderer.HARM_FLASH_ALPHA * flash))
+			var core: Vector2 = radii * 0.45
+			draw_colored_polygon(PeopleRenderer.ellipse_points(centre, core,
+					PeopleRenderer.HARM_SEGMENTS), _alpha(PeopleRenderer.HARM_CORE_COLOR,
+					PeopleRenderer.HARM_FLASH_ALPHA * flash))
+		# Schegge a raggiera: escono e si spengono.
+		var shard_fade: float = 1.0 - clampf(elapsed / PeopleRenderer.HARM_FLASH_SECONDS,
+				0.0, 1.0)
+		if shard_fade > 0.0:
+			for index: int in range(PeopleRenderer.HARM_SHARDS):
+				var angle: float = TAU * float(index) / float(PeopleRenderer.HARM_SHARDS) \
+						+ TAU * 0.125
+				var direction: Vector2 = Vector2(cos(angle), sin(angle) * 0.6)
+				var side: Vector2 = Vector2(-direction.y, direction.x)
+				var inner: Vector2 = centre + direction \
+						* PeopleRenderer.HARM_SHARD_INNER_PX * px
+				var outer: Vector2 = centre + direction * (PeopleRenderer.HARM_SHARD_INNER_PX
+						+ (PeopleRenderer.HARM_SHARD_OUTER_PX
+						- PeopleRenderer.HARM_SHARD_INNER_PX) * clampf(elapsed * 3.0, 0.0, 1.0)
+						) * px
+				draw_colored_polygon(PackedVector2Array([
+					inner + side * PeopleRenderer.HARM_SHARD_HALF_PX * px,
+					inner - side * PeopleRenderer.HARM_SHARD_HALF_PX * px,
+					outer,
+				]), _alpha(PeopleRenderer.HARM_COLOR, shard_fade))
 
-	## Elimina: lampo bianco-grigio e figurina che sfuma via.
-	func _draw_kill(at: Vector2, scale: float, progress: float, body: Color,
-			skin: Color) -> void:
+	## Elimina: lampo bianco forte, anello grigio che si allarga e figurina che
+	## sale e sfuma come un'anima.
+	func _draw_kill(at: Vector2, scale: float, progress: float, px: float,
+			body: Color, skin: Color) -> void:
 		var elapsed: float = progress * PeopleRenderer.EFFECT_SECONDS
+		var figure: float = PeopleRenderer.FIGURE_HEIGHT * scale
+		var centre: Vector2 = at + Vector2(0.0, -figure * 0.5)
 		var flash: float = 1.0 - clampf(elapsed / PeopleRenderer.KILL_FLASH_SECONDS, 0.0, 1.0)
 		if flash > 0.0:
-			var centre: Vector2 = at + Vector2(0.0, PeopleRenderer.KILL_CENTRE_Y * scale)
-			var radii: Vector2 = PeopleRenderer.KILL_RADII * scale * (1.0 + 0.6 * (1.0 - flash))
+			var radii: Vector2 = Vector2(PeopleRenderer.KILL_FLASH_RADIUS_PX,
+					PeopleRenderer.KILL_FLASH_RADIUS_PX) * px
 			draw_colored_polygon(PeopleRenderer.ellipse_points(centre, radii,
 					PeopleRenderer.HEAL_SEGMENTS),
 					_alpha(PeopleRenderer.KILL_COLOR, PeopleRenderer.KILL_FLASH_ALPHA * flash))
+		var ring_fade: float = 1.0 - progress
+		if ring_fade > 0.0:
+			var ring: float = (PeopleRenderer.KILL_RING_RADIUS_PX
+					+ PeopleRenderer.KILL_RING_GROWTH_PX * progress) * px
+			draw_polyline(_closed(PeopleRenderer.ellipse_points(at + Vector2(0.0, -figure * 0.35),
+					Vector2(ring, ring * 0.42), PeopleRenderer.HEAL_SEGMENTS)),
+					_alpha(PeopleRenderer.KILL_RING_COLOR, ring_fade),
+					PeopleRenderer.KILL_RING_WIDTH_PX * px)
 		var fade: float = 1.0 - clampf(elapsed / PeopleRenderer.KILL_FADE_SECONDS, 0.0, 1.0)
 		if fade > 0.0:
-			_draw_figure(at, scale, body, skin, fade)
+			var risen: Vector2 = at - Vector2(0.0,
+					PeopleRenderer.KILL_RISE_PX * px * clampf(progress * 1.4, 0.0, 1.0))
+			_draw_figure(risen, scale, body, skin, fade)
 
 	## La figurina come la disegna il gruppo delle persone, ma trasparente: serve
-	## a farla sfumare via quando muore.
+	## a farla sfumare via (e salire) quando muore.
 	func _draw_figure(at: Vector2, scale: float, body: Color, skin: Color,
 			alpha: float) -> void:
 		draw_colored_polygon(PeopleRenderer.ellipse_points(at + SHADOW_CENTER * scale,
@@ -362,6 +447,16 @@ class FxLayer:
 		draw_colored_polygon(PeopleRenderer.body_points(at, scale), _alpha(body, alpha))
 		draw_circle(at + Vector2(0.0, HEAD_CENTER_Y * scale), HEAD_RADIUS * scale,
 				_alpha(skin, alpha))
+
+	## Un rettangolo verticale (la colonna di luce) dai piedi alla cima `top`.
+	func _quad(x: float, bottom: float, half_width: float, top: float, color: Color,
+			alpha: float) -> void:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(x - half_width, top),
+			Vector2(x + half_width, top),
+			Vector2(x + half_width, bottom),
+			Vector2(x - half_width, bottom),
+		]), _alpha(color, alpha))
 
 	## Lo stesso colore con un'altra trasparenza.
 	static func _alpha(color: Color, alpha: float) -> Color:
@@ -412,6 +507,22 @@ static func figure_skin(age: int) -> Color:
 	if age >= ELDER_AGE:
 		return SKIN.lerp(SKIN_LIGHT, ELDER_LIGHTNESS)
 	return SKIN
+
+## Diametro in **pixel di schermo** dell'alone di un effetto: non dipende dallo
+## zoom, e non scende mai sotto `EFFECT_MIN_DIAMETER_PX` (sotto i 40 pixel non si
+## legge, soprattutto a 480×320 dove la figurina è alta 13 pixel).
+static func effect_diameter_px(kind: int) -> float:
+	var radius: float = 0.0
+	match kind:
+		EFFECT_HEAL:
+			radius = maxf(HEAL_HALO_RADIUS_PX, HEAL_RING_RADIUS_PX)
+		EFFECT_HARM:
+			radius = HARM_FLASH_RADIUS_PX
+		EFFECT_KILL:
+			radius = maxf(KILL_FLASH_RADIUS_PX, KILL_RING_RADIUS_PX)
+		_:
+			return 0.0
+	return maxf(radius * 2.0, EFFECT_MIN_DIAMETER_PX)
 
 ## Effetto che accende un evento del registro; `EFFECT_NONE` se l'evento non è un
 ## potere divino.
@@ -578,8 +689,9 @@ func update_people(delta: float) -> void:
 		var bob: Vector2 = Vector2.ZERO
 		if walking:
 			bob = Vector2(sin(phase * 0.5) * WALK_SWAY, -absf(sin(phase)) * WALK_BOB) * scale
-		# Chi è stato appena ferito trema per un attimo.
-		bob += Vector2(_shake_of(id) * scale, 0.0)
+		# Chi è stato appena ferito trema per un attimo (scarto in pixel di
+		# schermo: si vede anche quando la figurina è piccola).
+		bob += Vector2(_shake_of(id) * world_per_pixel(), 0.0)
 		layer.positions.append(point)
 		layer.bodies.append(ACTION_COLORS[action_id])
 		layer.skins.append(skin)
@@ -664,7 +776,8 @@ func _advance_effects(delta: float) -> void:
 	for id: int in finished:
 		_effects.erase(id)
 
-## Scarto orizzontale del tremolio della persona `id` (0 se non trema).
+## Scarto orizzontale del tremolio della persona `id`, in **pixel di schermo**
+## (0 se non trema).
 func _shake_of(id: int) -> float:
 	if not _effects.has(id):
 		return 0.0
@@ -674,7 +787,17 @@ func _shake_of(id: int) -> float:
 	var elapsed: float = float(effect["elapsed"])
 	if elapsed >= SHAKE_SECONDS:
 		return 0.0
-	return sin(elapsed * SHAKE_SPEED) * SHAKE_WIDTH * (1.0 - elapsed / SHAKE_SECONDS)
+	return sin(elapsed * SHAKE_SPEED) * SHAKE_PIXELS * (1.0 - elapsed / SHAKE_SECONDS)
+
+## Quante unità del mondo vale un pixel dello schermo con lo zoom in uso: serve a
+## disegnare gli effetti grandi uguali a qualunque zoom. Senza camera (nei test)
+## vale 1.
+func world_per_pixel() -> float:
+	if camera == null:
+		return 1.0
+	var zoom: Vector2 = camera.zoom
+	var level: float = maxf((absf(zoom.x) + absf(zoom.y)) * 0.5, 0.0001)
+	return 1.0 / level
 
 ## Passa allo strato degli effetti quello che c'è da disegnare questo fotogramma.
 func _fill_effects_layer() -> void:
@@ -691,6 +814,7 @@ func _fill_effects_layer() -> void:
 			"scale": float(effect["scale"]),
 			"body": effect["body"],
 			"skin": effect["skin"],
+			"px": world_per_pixel(),
 		})
 	drawn_effects_last_frame = _fx_layer.entries.size()
 	_fx_layer.queue_redraw()

@@ -35,15 +35,17 @@
   «sentito dire» più debole), ricordi che sbiadiscono (~2 anni) e muoiono coi morti, evento `miracle_forgotten`,
   una riga per miracolo (tabelle limitate). **208/208 test**. Prova di Opus: 10 anni con 40 miracoli, 2 semi ripetuti
   → stessa storia; i racconti avvengono (fino a 10 ricordi «sentiti»). Costo misurato da DeepSeek: ~+9 % di CPU.
+- 11/12: compito 5e: poteri visibili e cliccabili (vedi sotto). **234/234 test**.
 - 11/12: compito 5c (DeepSeek Flash, rivisto da Opus): luoghi sacri (pietre chiare + fiamma) e maledetti (macchia
   viola + pietre scure), nascono con ≥2 miracoli vicini e svaniscono col ricordo; comando `life_avoid_area`: si
   evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
-- **DIFETTO segnalato da Carmelo (11/12):** cliccando Guarisci/Ferisci/Elimina «non succede assolutamente niente,
-  non si capisce se l'evento è avvenuto». Il comando funziona se chiamato (salute 1,00 → 0,65), ma: nessun segno
-  visibile sulla persona; il clic vero col mouse non è MAI stato provato dai test (chiamano la funzione). Da fare
-  PRIMA del 5d: effetto visibile + prova con clic vero dentro Godot.
+- **Difetto poteri (Carmelo 11/12) CORRETTO (compito 5e):** i pulsanti stavano in fondo alla scheda, tagliati dallo
+  scorrimento → ora sotto le barre, scheda aggiornata senza ricostruire i pulsanti; scritta in basso («Hai ferito…
+  salute 100 % → 65 %»), effetti grandi in pixel di schermo, un tick solo se in pausa. Prova con clic vero:
+  `godot --path progetto -s res://tests/check_power_click.gd` (36 controlli, finestra e headless). Da vedere con
+  Carmelo: Elimina a 1280×720 è ancora poco visibile; Ferisci forse troppo pieno.
 - **Miracoli ricordati:** 5a, 5b, 5c fatti (11/12). Prossimo: **5d** interfaccia
   (scheda persona con fede/paura/ricordi, Libro degli interventi con testimoni e «quanti ricordano», Cronaca con
   `miracle_witnessed`/`miracle_forgotten`, umore del villaggio). Da regolare dopo le prove: fede e paura salgono

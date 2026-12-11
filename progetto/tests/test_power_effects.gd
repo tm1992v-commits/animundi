@@ -188,13 +188,15 @@ func test_a_heal_lights_up_the_person_who_receives_it() -> void:
 	assert_true(Vector2(effects[0]["point"]).is_equal_approx(
 			people.shown_screen_position(id)), "parte dai piedi della figurina")
 	assert_eq(people.drawn_effects_last_frame, 1, "l'effetto finisce nello strato disegnato")
-	# Dura un secondo e mezzo di tempo reale, poi si spegne.
-	people.update_people(1.0)
-	assert_eq(people.effect_snapshot().size(), 1, "dopo un secondo c'è ancora")
-	assert_true(float(people.effect_snapshot()[0]["progress"]) > 0.6,
-			"ed è a più di metà strada")
-	people.update_people(0.6)
-	assert_eq(people.effect_snapshot().size(), 0, "dopo un secondo e mezzo è finito")
+	# Dura due secondi di tempo reale, poi si spegne.
+	assert_true(is_equal_approx(PeopleRenderer.EFFECT_SECONDS, 2.0),
+			"l'effetto dura due secondi (%.1f)" % PeopleRenderer.EFFECT_SECONDS)
+	people.update_people(PeopleRenderer.EFFECT_SECONDS * 0.75)
+	assert_eq(people.effect_snapshot().size(), 1, "dopo un secondo e mezzo c'è ancora")
+	assert_true(float(people.effect_snapshot()[0]["progress"]) > 0.7,
+			"ed è a più di due terzi di strada")
+	people.update_people(PeopleRenderer.EFFECT_SECONDS)
+	assert_eq(people.effect_snapshot().size(), 0, "passati i due secondi è finito")
 	assert_eq(people.drawn_effects_last_frame, 0, "e non si disegna più")
 	people.free()
 	runner.free()
@@ -296,10 +298,53 @@ func test_the_effects_do_not_change_the_world() -> void:
 			{"id": id, "amount": 0.3}, runner.world.clock.tick)
 	runner.world.step()
 	var before: int = runner.world.state_hash()
-	for _step: int in range(16):
+	for _step: int in range(30):
 		people.update_people(0.1)
 	assert_eq(runner.world.state_hash(), before, "disegnare gli effetti non cambia il mondo")
 	assert_eq(people.effect_snapshot().size(), 0, "e alla fine gli effetti sono spenti")
+	people.free()
+	runner.free()
+
+## L'effetto si misura in pixel di SCHERMO: deve restare grande uguale a
+## qualunque zoom, e mai sotto i 40 pixel di diametro (a 480×320 la figurina è
+## alta 13 pixel: un alone più piccolo di così non si vede).
+func test_the_effects_are_big_enough_on_screen_at_any_zoom() -> void:
+	for kind: int in [PeopleRenderer.EFFECT_HEAL, PeopleRenderer.EFFECT_HARM,
+			PeopleRenderer.EFFECT_KILL]:
+		var diameter: float = PeopleRenderer.effect_diameter_px(kind)
+		assert_true(diameter >= PeopleRenderer.EFFECT_MIN_DIAMETER_PX,
+				"l'alone dell'effetto %d è di %.1f pixel di schermo (minimo %d)" % [kind,
+						diameter, int(PeopleRenderer.EFFECT_MIN_DIAMETER_PX)])
+	assert_true(PeopleRenderer.effect_diameter_px(PeopleRenderer.EFFECT_NONE) == 0.0,
+			"nessun effetto, nessuna misura")
+	# Lo zoom non entra nella misura: la conversione in unità del mondo è
+	# `world_per_pixel()`, che è esattamente l'inverso dello zoom della camera.
+	var runner: SimulationRunner = _runner(WORLD_SEED)
+	var people: PeopleRenderer = PeopleRenderer.new()
+	people.setup(runner.life, runner.terrain, runner.world.clock, runner.world.events)
+	assert_true(is_equal_approx(people.world_per_pixel(), 1.0),
+			"senza camera un pixel di schermo vale un'unità del mondo")
+	var camera: Camera2D = Camera2D.new()
+	camera.zoom = Vector2(1.1111, 1.1111)
+	people.camera = camera
+	assert_true(is_equal_approx(people.world_per_pixel(), 1.0 / 1.1111),
+			"con lo zoom dello schermo piccolo (480×320) la conversione segue lo zoom")
+	camera.zoom = Vector2(2.5, 2.5)
+	assert_true(is_equal_approx(people.world_per_pixel(), 0.4),
+			"e con lo zoom del monitor (1280×720) pure")
+	# La misura è in pixel di schermo e non cambia con lo zoom; quello che cambia
+	# è quanto vale in unità del mondo (più grande quando la figurina è piccola).
+	var screen_size: float = PeopleRenderer.effect_diameter_px(PeopleRenderer.EFFECT_HEAL)
+	assert_true(is_equal_approx(screen_size, 44.0),
+			"l'alone di Guarisci copre 44 pixel dello schermo (%.1f)" % screen_size)
+	assert_true(is_equal_approx(screen_size * people.world_per_pixel(), 17.6),
+			"a 1280×720 sono 17,6 unità del mondo per 44 pixel di schermo (%.2f)"
+					% (screen_size * people.world_per_pixel()))
+	camera.zoom = Vector2(1.0 / 1.1111, 1.0 / 1.1111)
+	assert_true(is_equal_approx(screen_size * people.world_per_pixel(), 44.0 * 1.1111),
+			"a 480×320 (zoom 1,11) gli stessi 44 pixel valgono più mondo: 48,9 (%.2f)"
+					% (screen_size * people.world_per_pixel()))
+	camera.free()
 	people.free()
 	runner.free()
 
