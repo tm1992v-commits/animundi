@@ -45,7 +45,7 @@
 
 ## PROSSIMA SESSIONE
 - **RIPARTIRE DA QUI (12/12 notte):** su main e GitHub: S1a carattere (aa1fcc6), S1b rapporti (822de82), 7d fluido,
-  7e lavori visibili (unito in main da Opus). **306/306 test dopo l.unione.**
+  7e lavori visibili (unito in main da Opus). **306/306 test dopo l'unione.**
 - **Prossimi passi:** S1c `compiti/compito_S1c_vedere_i_rapporti.md` (scheda: carattere + rapporti, cronaca; nomi
   dei tratti IT/EN in `i18n/strings.csv`, oggi `trait_name` dà chiavi senza traduzione) → S2 (primo furto, testimoni,
   capo: tradurre Talk of the Town / Space Station 14 / Tracery) → **E1 economia col denaro** (Doran-Parberry,
