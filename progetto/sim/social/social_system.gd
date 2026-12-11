@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Logica dei testimoni adattata da Veloren rtsim (c) Veloren contributors, GPL-3.0-or-later (vedi COPYRIGHT.md).
 # Logica adattata da Neighborly e TDRS (c) 2022-2025 Shi Johnson-Bey, licenza MIT (vedi COPYRIGHT.md).
 class_name SocialSystem
 extends SimSystem
@@ -71,12 +72,42 @@ extends SimSystem
 ## numero di passi passivi applicati. È il «Perché?» che si legge nell'interfaccia.
 ##
 ## Al massimo `max_relations` rapporti in uscita per persona: se serve spazio
-## esce quello con |reputation| più bassa (a parità il più vecchio). I rapporti
-## stanno in tabelle parallele compatte (Packed*Array), una riga per rapporto,
-## e l'indice persona → righe si ricostruisce al caricamento. Il passo passivo
-## gira solo sui rapporti esistenti. Deterministico: l'unica casualità è il
-## flusso «social» del mondo, sempre usato nello stesso ordine (persone per id
-## crescente, righe per persona poi per altro id), mai l'ordine di un Dictionary.
+## esce quello con |reputation| più bassa (a parità il più vecchio).
+##
+## **Furti, testimoni e ricordo** (Veloren, `rtsim/src/rule/report.rs`
+## `on_theft`, `rtsim/src/data/report.rs`, `rtsim/src/rule/npc_ai/mod.rs`
+## `check_inbox` ramo `ReportKind::Theft`, `rtsim/src/data/sentiment.rs`). Il
+## furto nasce solo da un comando (`life_steal` del blocco «vita») e il registro
+## riceve un evento `theft` con la casella del furto. Il blocco «social» ne fa
+## un **rapporto** (id, ladro, vittima, tick, x, y) che ricevono TUTTI i vivi
+## entro `witness_radius` caselle in linea d'aria dal punto del furto, tranne il
+## ladro (in Veloren il ladro riceve il suo rapporto: non ha senso, ponte
+## nostro); la vittima, che è lì accanto, c'è sempre. Come in Veloren non c'è
+## linea di vista e non c'è tiro di dadi. Se non c'è nessun testimone il rapporto
+## non nasce, esattamente come nell'originale.
+##
+## Chi riceve un rapporto che non conosceva lo annota fra i suoi
+## `known_reports` (così rielaborare gli stessi eventi non conta due volte) e,
+## se il furto è avvenuto nel suo villaggio (`_same_home`), la sua opinione sul
+## ladro scende: `change_by(-0.2, ENEMY)` di Veloren, cioè `theft_reputation`
+## sulla **base** della reputazione del rapporto testimone→ladro, col tetto
+## `theft_cap` (`ENEMY`, −0,6 nell'originale). La scala è la nostra: −100…100,
+## quindi −20 e −60. Se il rapporto testimone→ladro non c'è, si crea — solo in
+## quel senso, con `interaction_score` 0. **Ponte nostro:** in Veloren il `max`
+## riporterebbe dentro una base già sotto il tetto (cioè la alzerebbe, un
+## effetto non voluto); qui una base già oltre il tetto resta dov'è. Ogni
+## rapporto testimone→ladro porta il contatore `thefts_seen`, che entra nelle
+## cause («theft_seen xN -20»). Il registro riceve un `theft_witnessed` con
+## `subject` = ladro e i dati del rapporto e dei testimoni. Un rapporto si
+## ricorda `theft_memory_days` giorni di gioco (1,5), poi `cleanup` lo cancella
+## del tutto.
+##
+## I rapporti stanno in tabelle parallele compatte (Packed*Array), una riga per
+## rapporto, e l'indice persona → righe si ricostruisce al caricamento. Il passo
+## passivo gira solo sui rapporti esistenti. Deterministico: l'unica casualità è
+## il flusso «social» del mondo, sempre usato nello stesso ordine (persone per
+## id crescente, righe per persona poi per altro id), mai l'ordine di un
+## Dictionary.
 
 const DEFAULT_PARAMS_PATH: String = "res://data/social.json"
 ## Nome del sistema, unico modo con cui gli altri blocchi lo trovano. È anche il
@@ -87,6 +118,10 @@ const SYSTEM_NAME: String = "social"
 ## mai alla nascita del rapporto): `subject` = A, dati `other`, `label`,
 ## `reputation`, `cause`.
 const EVENT_RELATION_CHANGED: String = "relation_changed"
+## Evento che il registro riceve quando un rapporto di furto trova i suoi
+## testimoni: `subject` = ladro, dati `report`, `victim` e `witnesses` (gli id,
+## crescenti, di chi lo ha ricevuto adesso).
+const EVENT_THEFT_WITNESSED: String = "theft_witnessed"
 
 ## Etichetta di un rapporto che non c'è.
 const LABEL_UNKNOWN: String = "unknown"
@@ -134,6 +169,10 @@ const DEFAULT_PARAMS: Dictionary = {
 	"family_interaction": 5,
 	"partner_romance": 30,
 	"passive_chance": 0.05,
+	"witness_radius": 24,
+	"theft_reputation": -20,
+	"theft_cap": -60,
+	"theft_memory_days": 1.5,
 	"attraction": {
 		"romance": 10,
 		"romantic_compatibility": 5,
@@ -171,7 +210,8 @@ var params: Dictionary = {}
 
 ## Rapporti in tabelle parallele: una voce per rapporto, nello stesso ordine.
 ## `_rel_since` è il tick di nascita del rapporto, `_rel_passive` quanti passi
-## passivi gli sono stati applicati.
+## passivi gli sono stati applicati, `_rel_seen` quanti furti del suo «altro» la
+## persona ha visto (dai rapporti di furto: `thefts_seen`).
 var _rel_owner: PackedInt32Array = PackedInt32Array()
 var _rel_other: PackedInt32Array = PackedInt32Array()
 var _rel_reputation: PackedInt32Array = PackedInt32Array()
@@ -179,6 +219,22 @@ var _rel_romance: PackedInt32Array = PackedInt32Array()
 var _rel_interaction: PackedInt32Array = PackedInt32Array()
 var _rel_since: PackedInt32Array = PackedInt32Array()
 var _rel_passive: PackedInt32Array = PackedInt32Array()
+var _rel_seen: PackedInt32Array = PackedInt32Array()
+
+## Rapporti di furto ancora ricordati, una voce per rapporto: `_theft_id` è
+## l'id dell'evento `theft` che l'ha fatto nascere, poi il ladro, la vittima, il
+## tick e la casella del furto. Si cancellano dopo `theft_memory_days`.
+var _theft_id: PackedInt32Array = PackedInt32Array()
+var _theft_thief: PackedInt32Array = PackedInt32Array()
+var _theft_victim: PackedInt32Array = PackedInt32Array()
+var _theft_tick: PackedInt32Array = PackedInt32Array()
+var _theft_x: PackedInt32Array = PackedInt32Array()
+var _theft_y: PackedInt32Array = PackedInt32Array()
+
+## `known_reports` di Veloren: le coppie persona → rapporto già ricevuto, una
+## voce per coppia (si cerca in linea, i rapporti vivi sono pochi).
+var _known_person: PackedInt32Array = PackedInt32Array()
+var _known_report: PackedInt32Array = PackedInt32Array()
 
 ## Indice persona → righe dei suoi rapporti in uscita, in ordine di altro id, e
 ## gli owner che ne hanno almeno uno in ordine crescente: tutto ricostruito al
@@ -213,6 +269,10 @@ var _family_start: int = 0
 var _family_interaction: int = 0
 var _partner_romance: int = 0
 var _passive_chance: float = 0.0
+var _witness_radius: int = 0
+var _theft_reputation: int = 0
+var _theft_cap: int = 0
+var _theft_memory_ticks: int = 0
 var _attraction_romance: int = 0
 var _attraction_romantic: int = 0
 var _adult_age_min: int = 0
@@ -248,9 +308,11 @@ func _init(params_path: String = DEFAULT_PARAMS_PATH) -> void:
 	_load_params(params_path)
 
 ## Un tick: legge i soli eventi nuovi (nascite e coppie, che portano i rapporti
-## di famiglia), una volta all'ora aggiorna i luoghi frequentati e, nel primo
-## tick di ogni `step_days` giorni, fa il passo sociale (incontri e cambiamento
-## lento). Il passo non gira su tutte le coppie: solo sui rapporti che esistono.
+## di famiglia, e furti, che portano i rapporti dei testimoni), dimentica i
+## rapporti di furto troppo vecchi, una volta all'ora aggiorna i luoghi
+## frequentati e, nel primo tick di ogni `step_days` giorni, fa il passo sociale
+## (incontri e cambiamento lento). Il passo non gira su tutte le coppie: solo sui
+## rapporti che esistono.
 func tick(world: World) -> void:
 	_life = world.get_system(LifeSystem.SYSTEM_NAME) as LifeSystem
 	_persona = world.get_system(PersonaSystem.SYSTEM_NAME) as PersonaSystem
@@ -263,6 +325,7 @@ func tick(world: World) -> void:
 	_kin_cache.clear()
 	_info_cache.clear()
 	_read_new_events(world)
+	_cleanup_thefts(world.clock.tick)
 	if not _swept:
 		# Primo tick (o salvataggio senza questo blocco): i legami di famiglia che
 		# la vita conosce già diventano rapporti. Una volta sola.
@@ -383,9 +446,10 @@ func traits_of(person: int) -> PackedStringArray:
 	return _persona.traits_of(person)
 
 ## Le cause del rapporto A→B: una voce per ogni regola sociale attiva col suo
-## valore (es. «callous -10», «friendly +20»), più «family» se sono parenti
-## stretti, la compatibilità totale e i passi passivi applicati. Funziona anche
-## per due persone che non si conoscono ancora (passi 0).
+## valore (es. «callous -10», «friendly +20»), il numero di furti visti
+## («theft_seen xN -20»), più «family» se sono parenti stretti, la compatibilità
+## totale e i passi passivi applicati. Funziona anche per due persone che non si
+## conoscono ancora (passi 0).
 func why(first: int, second: int) -> Array[String]:
 	var result: Array[String] = []
 	if is_family(first, second):
@@ -394,11 +458,39 @@ func why(first: int, second: int) -> Array[String]:
 	var rules: Array[String] = mods["rules"]
 	for rule: String in rules:
 		result.append(rule)
-	result.append("compatibility " + _signed(int(mods["compatibility"])))
 	var row: int = _row_of(first, second)
+	var seen: int = 0 if row == EMPTY else int(_rel_seen[row])
+	if seen > 0:
+		result.append("theft_seen x%d %s" % [seen, _signed(_theft_reputation)])
+	result.append("compatibility " + _signed(int(mods["compatibility"])))
 	var passive: int = 0 if row == EMPTY else int(_rel_passive[row])
 	result.append("passi %d" % passive)
 	return result
+
+## I rapporti di furto che la persona conosce e che il blocco ricorda ancora,
+## dal più vecchio al più recente: ogni voce ha `report` (l'id dell'evento
+## `theft`), `thief`, `victim` e `tick`. Un id senza rapporti dà un elenco vuoto.
+func thefts_known_by(person: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for row: int in range(_theft_id.size()):
+		var report: int = int(_theft_id[row])
+		if not _knows(person, report):
+			continue
+		result.append({
+			"report": report,
+			"thief": int(_theft_thief[row]),
+			"victim": int(_theft_victim[row]),
+			"tick": int(_theft_tick[row]),
+		})
+	return result
+
+## Quanti furti del «ladro» ha visto il testimone: il contatore del rapporto
+## testimone→ladro (0 se il rapporto non c'è).
+func thefts_seen(witness: int, thief: int) -> int:
+	var row: int = _row_of(witness, thief)
+	if row == EMPTY:
+		return 0
+	return int(_rel_seen[row])
 
 ## Conti del blocco: rapporti esistenti, persone con rapporti, quanti per
 ## etichetta (parenti compresi), incontri riusciti, passi passivi applicati,
@@ -432,7 +524,8 @@ func stats() -> Dictionary:
 	}
 
 ## Stato completo del blocco: ultimo id di evento visto, rapporti (una riga per
-## rapporto, tabelle parallele), luoghi frequentati e conti della cronaca.
+## rapporto, tabelle parallele), rapporti di furto e loro conoscenti, luoghi
+## frequentati e conti della cronaca.
 func to_dict() -> Dictionary:
 	return {
 		"last_event_id": _last_event_id,
@@ -444,6 +537,19 @@ func to_dict() -> Dictionary:
 			"interaction": _rel_interaction.duplicate(),
 			"since": _rel_since.duplicate(),
 			"passive": _rel_passive.duplicate(),
+			"seen": _rel_seen.duplicate(),
+		},
+		"thefts": {
+			"id": _theft_id.duplicate(),
+			"thief": _theft_thief.duplicate(),
+			"victim": _theft_victim.duplicate(),
+			"tick": _theft_tick.duplicate(),
+			"x": _theft_x.duplicate(),
+			"y": _theft_y.duplicate(),
+		},
+		"known_reports": {
+			"person": _known_person.duplicate(),
+			"report": _known_report.duplicate(),
 		},
 		"places": _places.duplicate(),
 		"place_slots": _max_places,
@@ -456,7 +562,9 @@ func to_dict() -> Dictionary:
 
 ## Ripristina lo stato e ricostruisce l'indice persona → righe. Un salvataggio
 ## senza questo blocco (o con tabelle storte) si carica lo stesso: i rapporti si
-## rifanno strada facendo, a partire dai legami di famiglia dei vivi.
+## rifanno strada facendo, a partire dai legami di famiglia dei vivi. Un
+## salvataggio vecchio, senza i rapporti di furto e senza il contatore dei
+## testimoni, si carica con quelle tabelle vuote.
 func from_dict(d: Dictionary) -> void:
 	_last_event_id = int(d.get("last_event_id", 0))
 	var relations: Dictionary = _section(d, "relations")
@@ -468,7 +576,19 @@ func from_dict(d: Dictionary) -> void:
 	_rel_interaction = _fit_int(_int_table(relations.get("interaction", null)), total, 0)
 	_rel_since = _fit_int(_int_table(relations.get("since", null)), total, 0)
 	_rel_passive = _fit_int(_int_table(relations.get("passive", null)), total, 0)
+	_rel_seen = _fit_int(_int_table(relations.get("seen", null)), total, 0)
 	_align_relations()
+	var thefts: Dictionary = _section(d, "thefts")
+	_theft_id = _int_table(thefts.get("id", null))
+	var report_total: int = _theft_id.size()
+	_theft_thief = _fit_int(_int_table(thefts.get("thief", null)), report_total, EMPTY)
+	_theft_victim = _fit_int(_int_table(thefts.get("victim", null)), report_total, EMPTY)
+	_theft_tick = _fit_int(_int_table(thefts.get("tick", null)), report_total, 0)
+	_theft_x = _fit_int(_int_table(thefts.get("x", null)), report_total, 0)
+	_theft_y = _fit_int(_int_table(thefts.get("y", null)), report_total, 0)
+	var known: Dictionary = _section(d, "known_reports")
+	_known_person = _int_table(known.get("person", null))
+	_known_report = _fit_int(_int_table(known.get("report", null)), _known_person.size(), EMPTY)
 	var places: PackedInt32Array = _int_table(d.get("places", null))
 	var saved_slots: int = maxi(0, int(d.get("place_slots", _max_places)))
 	_places = _fit_places(places, saved_slots)
@@ -479,10 +599,11 @@ func from_dict(d: Dictionary) -> void:
 	_swept = not _rel_owner.is_empty()
 	_rebuild_index()
 
-# ------------------------------------------------------------ eventi e famiglia
+# ------------------------------------------- eventi, famiglia e furti
 
-## Legge i soli eventi nuovi del registro e ne usa le nascite e le coppie: sono
-## i momenti in cui Neighborly crea i rapporti di famiglia.
+## Legge i soli eventi nuovi del registro e ne usa le nascite e le coppie (i
+## momenti in cui Neighborly crea i rapporti di famiglia) e i furti (che Veloren
+## trasforma in rapporti per i testimoni).
 func _read_new_events(world: World) -> void:
 	var fresh: Array[Dictionary] = world.events.since_id(_last_event_id)
 	if fresh.is_empty():
@@ -493,6 +614,8 @@ func _read_new_events(world: World) -> void:
 			_birth_family(world, event)
 		elif type == LifeSystem.EVENT_COUPLE:
 			_couple_family(world, event)
+		elif type == LifeSystem.EVENT_THEFT:
+			_theft_report(world, event)
 	_last_event_id = world.events.last_id()
 
 ## Rapporto di famiglia fra il neonato e i suoi genitori.
@@ -545,6 +668,153 @@ func _add_family(world: World, first: int, second: int, partners: bool) -> void:
 	var romance_base: int = _partner_romance if partners else 0
 	_add_relation(world, first, second, _family_start, romance_base, _family_interaction)
 	_add_relation(world, second, first, _family_start, romance_base, _family_interaction)
+
+# ------------------------------------------------------- furti e testimoni
+
+## `on_theft` di Veloren: dal furto nasce un rapporto (id dell'evento, ladro,
+## vittima, tick e casella) e lo ricevono tutti i vivi entro `witness_radius`
+## caselle in linea d'aria dal punto del furto. Se non c'è nessun testimone il
+## rapporto non nasce. Chi non lo conosceva lo annota fra i suoi `known_reports`
+## (un rapporto già conosciuto si ignora: così rielaborare gli stessi eventi non
+## conta due volte) e, se il furto è avvenuto nel suo villaggio, la sua opinione
+## sul ladro scende. Alla fine il registro riceve un `theft_witnessed`.
+func _theft_report(world: World, event: Dictionary) -> void:
+	var report: int = int(event.get("id", 0))
+	var thief: int = int(event.get("subject", EMPTY))
+	if report <= 0 or thief < 0 or _theft_index(report) >= 0:
+		return
+	var data: Dictionary = event.get("data", {})
+	var victim: int = int(data.get("victim", EMPTY))
+	var tick: int = int(event.get("tick", 0))
+	var x: int = int(data.get("x", 0))
+	var y: int = int(data.get("y", 0))
+	var witnesses: PackedInt32Array = _theft_witnesses(thief, x, y)
+	if witnesses.is_empty():
+		return
+	_theft_id.append(report)
+	_theft_thief.append(thief)
+	_theft_victim.append(victim)
+	_theft_tick.append(tick)
+	_theft_x.append(x)
+	_theft_y.append(y)
+	var reached: Array[int] = []
+	for person: int in witnesses:
+		if _knows(person, report):
+			continue
+		_remember_report(person, report)
+		reached.append(person)
+		if _same_home(person, report):
+			_theft_opinion(world, person, thief)
+	world.events.add(tick, EVENT_THEFT_WITNESSED, thief, {
+		"report": report,
+		"victim": victim,
+		"witnesses": reached,
+	})
+
+## I testimoni di un furto: tutti i vivi entro `witness_radius` caselle in linea
+## d'aria dal punto del furto, in ordine crescente di id, tranne il ladro (in
+## Veloren il ladro riceve il suo rapporto: ponte nostro escluderlo). Nessuna
+## linea di vista e nessun tiro di dadi, come nell'originale.
+func _theft_witnesses(thief: int, x: int, y: int) -> PackedInt32Array:
+	var result: PackedInt32Array = PackedInt32Array()
+	var limit: int = _witness_radius * _witness_radius
+	for person: int in _life.alive_ids():
+		if person == thief:
+			continue
+		var info: Dictionary = _info_of(person)
+		if info.is_empty():
+			continue
+		var dx: int = int(info["x"]) - x
+		var dy: int = int(info["y"]) - y
+		if dx * dx + dy * dy <= limit:
+			result.append(person)
+	return result
+
+## Vero se il furto è avvenuto nel villaggio dove il testimone abita
+## (`ctx.actor.home == site` di Veloren). Oggi Animundi ha un solo villaggio,
+## quindi ogni punto della mappa è nel villaggio di chiunque: la funzione dà
+## sempre vero per un rapporto che esiste e un testimone che c'è. Il giorno in
+## cui i villaggi saranno più di uno sarà questa funzione a confrontare il
+## villaggio del rapporto con quello del testimone.
+func _same_home(witness: int, report: int) -> bool:
+	if _theft_index(report) < 0:
+		return false
+	return not _info_of(witness).is_empty()
+
+## `check_inbox`, ramo `ReportKind::Theft`: l'opinione del testimone sul ladro
+## scende di `theft_reputation`, con il tetto `theft_cap`, sulla BASE del
+## rapporto testimone→ladro (che nasce qui, solo in quel senso, se non c'è). Il
+## contatore `thefts_seen` sale di uno; se l'etichetta cambia il registro lo
+## annota con le cause, furto compreso.
+func _theft_opinion(world: World, witness: int, thief: int) -> void:
+	if witness < 0 or thief < 0 or witness == thief:
+		return
+	var row: int = _row_of(witness, thief)
+	if row == EMPTY:
+		row = _add_relation(world, witness, thief, 0, 0, 0)
+		if row == EMPTY:
+			return
+	var before: String = label(witness, thief)
+	_rel_reputation[row] = _change_by(
+			int(_rel_reputation[row]), _theft_reputation, _theft_cap)
+	_rel_seen[row] = int(_rel_seen[row]) + 1
+	var after: String = label(witness, thief)
+	if after != before:
+		_emit_change(world, witness, thief, after)
+
+## `change_by(change, cap)` di Veloren su una base: la base si muove di `change`
+## ma non oltre ±|cap| (per un cambio negativo: non sotto −|cap|). Ponte nostro:
+## una base già oltre il tetto non viene riportata dentro (in Veloren il `max`,
+## per un cambio negativo, la alzerebbe: è un effetto non voluto, e per un cambio
+## positivo il `min` la abbasserebbe allo stesso modo).
+static func _change_by(base: int, change: int, cap: int) -> int:
+	var limit: int = absi(cap)
+	if change < 0:
+		return mini(maxi(base + change, -limit), base)
+	return maxi(mini(base + change, limit), base)
+
+## Vero se la persona ha già ricevuto quel rapporto (`known_reports`).
+func _knows(person: int, report: int) -> bool:
+	for index: int in range(_known_person.size()):
+		if int(_known_person[index]) == person and int(_known_report[index]) == report:
+			return true
+	return false
+
+## Annota che la persona ha ricevuto il rapporto.
+func _remember_report(person: int, report: int) -> void:
+	_known_person.append(person)
+	_known_report.append(report)
+
+## `cleanup` di Veloren: un rapporto più vecchio di `theft_memory_days` giorni di
+## gioco si dimentica del tutto — la riga e i conoscenti che lo avevano.
+func _cleanup_thefts(now: int) -> void:
+	for row: int in range(_theft_id.size() - 1, -1, -1):
+		if now - int(_theft_tick[row]) < _theft_memory_ticks:
+			continue
+		_remove_theft(row)
+
+## Toglie una riga dai rapporti di furto e dagli elenchi dei conoscenti.
+func _remove_theft(row: int) -> void:
+	if row < 0 or row >= _theft_id.size():
+		return
+	var report: int = int(_theft_id[row])
+	_theft_id.remove_at(row)
+	_theft_thief.remove_at(row)
+	_theft_victim.remove_at(row)
+	_theft_tick.remove_at(row)
+	_theft_x.remove_at(row)
+	_theft_y.remove_at(row)
+	for index: int in range(_known_report.size() - 1, -1, -1):
+		if int(_known_report[index]) == report:
+			_known_person.remove_at(index)
+			_known_report.remove_at(index)
+
+## La riga del rapporto di furto con quell'id, `EMPTY` se non c'è.
+func _theft_index(report: int) -> int:
+	for row: int in range(_theft_id.size()):
+		if int(_theft_id[row]) == report:
+			return row
+	return EMPTY
 
 # ------------------------------------------------------------------- il passo
 
@@ -977,6 +1247,7 @@ func _add_relation(world: World, first: int, second: int, reputation_base: int,
 	_rel_interaction.append(clampi(interaction, 0, _interaction_max))
 	_rel_since.append(world.clock.tick)
 	_rel_passive.append(0)
+	_rel_seen.append(0)
 	_index_insert(_rel_owner.size() - 1)
 	return _row_of(first, second)
 
@@ -1015,6 +1286,7 @@ func _remove_row(row: int) -> void:
 	_rel_interaction.remove_at(row)
 	_rel_since.remove_at(row)
 	_rel_passive.remove_at(row)
+	_rel_seen.remove_at(row)
 	_rebuild_index()
 
 ## Ricostruisce l'indice persona → righe (in ordine di altro id) e l'elenco
@@ -1167,6 +1439,7 @@ func _align_relations() -> void:
 	_rel_interaction = _fit_int(_rel_interaction, total, 0)
 	_rel_since = _fit_int(_rel_since, total, 0)
 	_rel_passive = _fit_int(_rel_passive, total, 0)
+	_rel_seen = _fit_int(_rel_seen, total, 0)
 	for row: int in range(total - 1, -1, -1):
 		var first: int = int(_rel_owner[row])
 		var second: int = int(_rel_other[row])
@@ -1279,6 +1552,11 @@ func _bind_params() -> void:
 	_family_interaction = maxi(0, int(params.get("family_interaction", 0)))
 	_partner_romance = clampi(int(params.get("partner_romance", 0)), VALUE_MIN, VALUE_MAX)
 	_passive_chance = clampf(float(params.get("passive_chance", 0.0)), 0.0, 1.0)
+	_witness_radius = maxi(0, int(params.get("witness_radius", 0)))
+	_theft_reputation = clampi(int(params.get("theft_reputation", 0)), VALUE_MIN, VALUE_MAX)
+	_theft_cap = clampi(int(params.get("theft_cap", 0)), VALUE_MIN, VALUE_MAX)
+	_theft_memory_ticks = maxi(0,
+			int(round(float(params.get("theft_memory_days", 0.0)) * WorldClock.TICKS_PER_DAY)))
 	var attraction: Dictionary = _section(params, "attraction")
 	_attraction_romance = int(attraction.get("romance", 0))
 	_attraction_romantic = int(attraction.get("romantic_compatibility", 0))
