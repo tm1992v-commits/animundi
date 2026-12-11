@@ -41,14 +41,24 @@ func _run() -> int:
 	print("# seme %d, %d anni, mappa %dx%d, fondazione in %d,%d"
 			% [seed_value, years, terrain.map.size, terrain.map.size,
 			life.village.plaza.x, life.village.plaza.y])
-	print("anno;vivi;nascite;fame;sfinimento;vecchiaia;malattia;divino;coppie;case;cibo;ms_anno")
+	print("anno;vivi;nascite;fame;sfinimento;vecchiaia;malattia;divino;coppie;case;cibo;cibo_min;cibo_max;ricerche;ms_anno")
 	var previous: Dictionary = life.stats()
+	var previous_searches: int = life.path_searches
+	var total_searches: int = 0
 	var total_started: int = Time.get_ticks_usec()
 	for year: int in range(1, years + 1):
 		var started: int = Time.get_ticks_usec()
-		world.run(WorldClock.TICKS_PER_YEAR)
+		var lowest_stock: int = life.village.stock
+		var highest_stock: int = life.village.stock
+		for _day: int in range(WorldClock.DAYS_PER_YEAR):
+			world.run(WorldClock.TICKS_PER_DAY)
+			lowest_stock = mini(lowest_stock, life.village.stock)
+			highest_stock = maxi(highest_stock, life.village.stock)
 		var elapsed_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
 		var current: Dictionary = life.stats()
+		var searches: int = life.path_searches - previous_searches
+		previous_searches = life.path_searches
+		total_searches += searches
 		var deaths: Dictionary = current["deaths"]
 		var previous_deaths: Dictionary = previous["deaths"]
 		var row: PackedStringArray = PackedStringArray()
@@ -60,12 +70,74 @@ func _run() -> int:
 		row.append(str(int(current["couples_alive"])))
 		row.append(str(int(current["houses"])))
 		row.append(str(int(current["food"])))
+		row.append(str(lowest_stock))
+		row.append(str(highest_stock))
+		row.append(str(searches))
 		row.append("%.1f" % elapsed_ms)
 		print(";".join(row))
 		previous = current
 	var total_ms: float = float(Time.get_ticks_usec() - total_started) / 1000.0
 	_print_summary(world, life, total_ms, years)
+	_print_path_cost(life, terrain, nature, total_searches, years)
 	return 0
+
+## Costo di una ricerca del cammino: si misura su una griglia di prova identica a
+## quella del blocco vita (regione = mappa, caselle non calpestabili solide) e su
+## percorsi veri del villaggio: dalle case, dalla piazza e dalle piante al
+## magazzino. La costruzione della griglia non entra nella media.
+func _print_path_cost(life: LifeSystem, terrain: TerrainSystem, nature: NatureSystem,
+		total_searches: int, years: int) -> void:
+	var size: int = terrain.map.size
+	var started: int = Time.get_ticks_usec()
+	var grid: AStarGrid2D = AStarGrid2D.new()
+	grid.region = Rect2i(0, 0, size, size)
+	grid.cell_size = Vector2(1.0, 1.0)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	grid.update()
+	for y: int in range(size):
+		for x: int in range(size):
+			if not life._walkable(x, y):
+				grid.set_point_solid(Vector2i(x, y), true)
+	var build_ms: float = float(Time.get_ticks_usec() - started) / 1000.0
+	var warehouse: Vector2i = life.village.warehouse
+	var starts: Array[Vector2i] = []
+	for house: Dictionary in life.houses():
+		starts.append(Vector2i(int(house["x"]), int(house["y"])))
+	starts.append(life.village.plaza)
+	var plant_count: int = nature.plant_count()
+	var stride: int = maxi(1, plant_count / 200)
+	for plant: int in range(0, plant_count, stride):
+		if int(nature.plant_food[plant]) <= 0:
+			continue
+		var position: Vector2i = nature.plant_position(plant)
+		if absi(position.x - warehouse.x) + absi(position.y - warehouse.y) > 15:
+			continue
+		if life._walkable(position.x, position.y):
+			starts.append(position)
+	var measured: int = 0
+	var steps: int = 0
+	var usec: int = 0
+	for start: Vector2i in starts:
+		if not life._walkable(start.x, start.y):
+			continue
+		var before: int = Time.get_ticks_usec()
+		var path: Array[Vector2i] = grid.get_id_path(start, warehouse)
+		var spent: int = Time.get_ticks_usec() - before
+		if path.is_empty():
+			continue
+		usec += spent
+		steps += path.size()
+		measured += 1
+	print("# cammino: %d ricerche in %d anni (%.1f per anno), griglia costruita in %.1f ms"
+			% [total_searches, years, float(total_searches) / float(maxi(1, years)), build_ms])
+	print("# cammino: %d percorsi di prova, lunghezza media %.1f caselle, %.2f us per get_id_path"
+			% [measured, float(steps) / float(maxi(1, measured)),
+			float(usec) / float(maxi(1, measured))])
+	print("# cammino: %.2f ms spesi in ricerca per anno simulato (ricerche x costo)"
+			% [float(total_searches) / float(maxi(1, years))
+			* float(usec) / float(maxi(1, measured)) / 1000.0])
 
 ## Riepilogo finale: chi è vivo, le età, i conti della cronaca e il tempo.
 func _print_summary(world: World, life: LifeSystem, total_ms: float, years: int) -> void:
@@ -89,12 +161,38 @@ func _print_summary(world: World, life: LifeSystem, total_ms: float, years: int)
 	print("# fine: vivi %d, età media %.1f, più vecchio %s (%d anni), case %d, cantiere %d"
 			% [int(stats["population"]), average, oldest_name, oldest,
 			int(stats["houses"]), int(life.village.build_count())])
+	print("# età dei vivi: %d sotto 18, %d fra 18 e 49, %d da 50 in su"
+			% [_ages_below(ages, 18), _ages_between(ages, 18, 50), _ages_at_least(ages, 50)])
 	print("# nascite %d, coppie formate %d, coppie vive %d, morti %s"
 			% [int(stats["births"]), int(stats["couples"]), int(stats["couples_alive"]),
 			str(stats["deaths"])])
 	print("# età alla morte: %s" % str(_death_ages(world)))
 	print("# tempo: %.1f ms per %d anni (%.1f ms per anno)"
 			% [total_ms, years, total_ms / float(maxi(1, years))])
+
+## Quanti vivi hanno meno di `limit` anni.
+func _ages_below(ages: PackedInt32Array, limit: int) -> int:
+	var total: int = 0
+	for age: int in ages:
+		if age < limit:
+			total += 1
+	return total
+
+## Quanti vivi hanno fra `low` (compreso) e `high` (escluso) anni.
+func _ages_between(ages: PackedInt32Array, low: int, high: int) -> int:
+	var total: int = 0
+	for age: int in ages:
+		if age >= low and age < high:
+			total += 1
+	return total
+
+## Quanti vivi hanno almeno `limit` anni.
+func _ages_at_least(ages: PackedInt32Array, limit: int) -> int:
+	var total: int = 0
+	for age: int in ages:
+		if age >= limit:
+			total += 1
+	return total
 
 ## Quanti sono morti in ogni fascia d'età: dice se la gente arriva davvero a
 ## 50-70 anni.

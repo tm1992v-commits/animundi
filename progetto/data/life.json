@@ -27,7 +27,7 @@
     "initial_max": 0.95
   },
   "food": {
-    "meal_cost": 2,
+    "meal_cost": 3,
     "meal_gain": 0.6,
     "carry_capacity": 12,
     "daily_need_per_person": 2,

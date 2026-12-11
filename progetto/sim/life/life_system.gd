@@ -5,6 +5,11 @@ extends SimSystem
 ## attorno alla piazza, un magazzino del cibo e gente che mangia, raccoglie,
 ## dorme, sta insieme, si innamora, fa figli, invecchia e muore.
 ##
+## Chi ha una meta ci arriva: quando fissa un obiettivo la persona ne calcola il
+## cammino una volta sola (AStarGrid2D sulla mappa, caselle non calpestabili
+## solide) e poi lo segue una casella per tick. Se un obiettivo non ha cammino
+## viene scartato e ricordato per la giornata, così la decisione sceglie altro.
+##
 ## Legge gli altri blocchi solo dalle loro funzioni pubbliche:
 ## `world.get_system("terrain")` per la mappa (l'acqua non si calpesta) e
 ## `world.get_system("nature")` per le piante (find_nearest_food, harvest,
@@ -68,7 +73,7 @@ const DEFAULT_PARAMS: Dictionary = {
 		"initial_max": 0.95,
 	},
 	"food": {
-		"meal_cost": 2,
+		"meal_cost": 3,
 		"meal_gain": 0.6,
 		"carry_capacity": 12,
 		"daily_need_per_person": 2,
@@ -163,12 +168,22 @@ var _nature: NatureSystem = null
 var _map: TerrainMap = null
 var _map_size: int = 0
 ## Navigazione ricavata dalla mappa: caselle calpestabili (terra e non lingua
-## di terra stretta), isola di terra di ogni casella e distanza a piedi dal
-## magazzino. Non si salva: si ricostruisce dalla mappa quando il blocco si
-## aggancia al mondo.
+## di terra stretta), isola di terra di ogni casella, distanza a piedi dal
+## magazzino e griglia di ricerca del cammino. Non si salva: si ricostruisce
+## dalla mappa quando il blocco si aggancia al mondo o quando il terreno cambia.
 var _safe: PackedByteArray = PackedByteArray()
 var _component: PackedInt32Array = PackedInt32Array()
 var _ground: PackedInt32Array = PackedInt32Array()
+## Griglia di ricerca del cammino (classe nativa del motore, niente nodi): la
+## regione è la mappa, le caselle non calpestabili sono solide.
+var _astar: AStarGrid2D = AStarGrid2D.new()
+## Ultimo evento del mondo già esaminato per accorgersi che il terreno è
+## cambiato (gli id degli eventi crescono di uno, vedi EventLog.add).
+var _nav_event_id: int = 0
+
+## Quante ricerche del cammino ha fatto il blocco: solo una misura per il banco
+## di prova, non entra nello stato salvato.
+var path_searches: int = 0
 
 ## Contatori della cronaca.
 var _births: int = 0
@@ -273,6 +288,7 @@ func generate(world: World) -> void:
 	_bind_params()
 	population.start_health = _health_initial
 	_scarcity = 0.0
+	path_searches = 0
 	last_tick = world.clock.tick
 	if _map == null:
 		push_error("LifeSystem: manca il blocco «terreno» (o la sua mappa): nessun villaggio fondato")
@@ -305,6 +321,7 @@ func generate(world: World) -> void:
 func tick(world: World) -> void:
 	_ensure_bindings(world)
 	last_tick = world.clock.tick
+	_follow_terrain_changes(world)
 	if population.count() == 0:
 		return
 	var hour: int = world.clock.hour()
@@ -576,12 +593,13 @@ func _tick_people(world: World, tick_now: int, hour: int, night: bool,
 		if target_x_value >= 0:
 			var pos_x_value: int = pop.pos_x[id]
 			var pos_y_value: int = pop.pos_y[id]
-			var target_y_value: int = pop.target_y[id]
-			if pos_x_value == target_x_value and pos_y_value == target_y_value:
+			if pos_x_value == target_x_value and pos_y_value == pop.target_y[id]:
 				_act(id, hour)
-			elif not _take_step(id, target_x_value, target_y_value):
-				_note_blocked(id, target_x_value, target_y_value)
-				_clear_goal(id)
+			elif not _follow_path(id):
+				# Percorso esaurito o non più valido (terreno cambiato): un solo
+				# nuovo calcolo, e se non esiste cammino si rinuncia all'obiettivo.
+				if not _plot_route(id, int(pop.target_x[id]), int(pop.target_y[id])):
+					_clear_goal(id)
 		if (id + tick_now) % period == 0:
 			_decide(id, tick_now, hour, night, stream)
 
@@ -635,7 +653,9 @@ func _collect_here(id: int) -> void:
 			var room: int = _carry_capacity - int(pop.carried_food[id])
 			pop.carried_food[id] = int(pop.carried_food[id]) + _nature.harvest(plant, room)
 	if int(pop.carried_food[id]) > 0:
-		_set_goal(id, LifePopulation.ACTION_COLLECT, village.warehouse.x, village.warehouse.y)
+		if not _set_goal(id, LifePopulation.ACTION_COLLECT,
+				village.warehouse.x, village.warehouse.y):
+			_clear_goal(id)
 	else:
 		pop.food_spot[id] = -1
 		_clear_goal(id)
@@ -650,9 +670,12 @@ func _sleep_here(id: int, hour: int) -> void:
 		_clear_goal(id)
 
 ## Sceglie l'azione col punteggio più alto fra mangiare, raccogliere, dormire,
-## stare insieme e gironzolare, e ne fissa l'obiettivo.
+## stare insieme e gironzolare, e ne fissa l'obiettivo col suo percorso. Gli
+## obiettivi già rivelatisi irraggiungibili oggi non si considerano; se il
+## percorso scelto risulta comunque impossibile si riprova con la scelta
+## successiva (`attempts_left` tiene il numero dei tentativi sotto controllo).
 func _decide(id: int, tick_now: int, hour: int, night: bool,
-		stream: RandomNumberGenerator) -> void:
+		stream: RandomNumberGenerator, attempts_left: int = 3) -> void:
 	var pop: LifePopulation = population
 	var current: int = int(pop.action[id])
 	if current == LifePopulation.ACTION_SLEEP and int(pop.target_x[id]) >= 0:
@@ -664,6 +687,7 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 	var energy_value: float = pop.energy[id]
 	var social_value: float = pop.social[id]
 	var age: int = pop.age_years(id, tick_now)
+	var blocked_cells: PackedInt32Array = _blocked_today(id, tick_now)
 	var penalty: float = _distance_penalty
 	var best_score: float = -INF
 	var best_action: int = LifePopulation.ACTION_NONE
@@ -685,7 +709,7 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 				var plant_position: Vector2i = _nature.plant_position(plant)
 				source_x = plant_position.x
 				source_y = plant_position.y
-		if source_x >= 0:
+		if source_x >= 0 and not _blocked_in(blocked_cells, source_x, source_y):
 			distance = absi(pos_x_value - source_x) + absi(pos_y_value - source_y)
 			score = _eat_weight * _logistic(1.0 - hunger_value, _eat_midpoint, _eat_steepness) \
 					- penalty * float(distance)
@@ -711,7 +735,7 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 				var plant_position: Vector2i = _nature.plant_position(plant)
 				job_x = plant_position.x
 				job_y = plant_position.y
-		if job_x >= 0:
+		if job_x >= 0 and not _blocked_in(blocked_cells, job_x, job_y):
 			distance = absi(pos_x_value - job_x) + absi(pos_y_value - job_y)
 			score = _collect_weight \
 					* (_collect_floor + (1.0 - _collect_floor) * _scarcity) \
@@ -737,20 +761,15 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 		score += _night_bonus
 	distance = absi(pos_x_value - home_x) + absi(pos_y_value - home_y)
 	score -= penalty * float(distance)
-	if score > best_score:
+	if score > best_score and not _blocked_in(blocked_cells, home_x, home_y):
 		best_score = score
 		best_action = LifePopulation.ACTION_SLEEP
-		if _step_possible(pos_x_value, pos_y_value, home_x, home_y):
-			best_x = home_x
-			best_y = home_y
-		else:
-			# Casa irraggiungibile (per esempio oltre un braccio d'acqua):
-			# meglio dormire dove si è che restare svegli per sempre.
-			best_x = pos_x_value
-			best_y = pos_y_value
+		best_x = home_x
+		best_y = home_y
 
 	# Stare insieme: alla piazza, soprattutto la sera, col tratto socievole.
-	if age >= _child_age and village.plaza.x >= 0:
+	if age >= _child_age and village.plaza.x >= 0 \
+			and not _blocked_in(blocked_cells, village.plaza.x, village.plaza.y):
 		distance = absi(pos_x_value - village.plaza.x) + absi(pos_y_value - village.plaza.y)
 		score = _social_weight * _logistic(1.0 - social_value, _social_midpoint, _social_steepness) \
 				* ((1.0 - _trait_weight) + _trait_weight * pop.trait_sociable[id]) \
@@ -763,15 +782,25 @@ func _decide(id: int, tick_now: int, hour: int, night: bool,
 			best_x = village.plaza.x
 			best_y = village.plaza.y
 
-	# Gironzolare: quello che resta da fare quando va tutto bene.
+	# Gironzolare: quello che resta da fare quando va tutto bene. Chi sta già
+	# andando a zonzo continua per la sua strada invece di scegliere un posto
+	# nuovo a ogni decisione.
 	if _idle_score > best_score:
+		if current == LifePopulation.ACTION_IDLE and int(pop.target_x[id]) >= 0:
+			return
 		var spot: Vector2i = _idle_target(id, pos_x_value, pos_y_value, age, stream)
-		_set_goal(id, LifePopulation.ACTION_IDLE, spot.x, spot.y)
-		return
+		if not _blocked_in(blocked_cells, spot.x, spot.y):
+			best_action = LifePopulation.ACTION_IDLE
+			best_x = spot.x
+			best_y = spot.y
 	if best_action == LifePopulation.ACTION_NONE:
 		_clear_goal(id)
 		return
-	_set_goal(id, best_action, best_x, best_y)
+	if _set_goal(id, best_action, best_x, best_y):
+		return
+	_clear_goal(id)
+	if attempts_left > 0:
+		_decide(id, tick_now, hour, night, stream, attempts_left - 1)
 
 ## Dove gironzola chi non ha niente da fare: i bimbi piccoli vicino alla madre,
 ## gli altri attorno a casa.
@@ -819,29 +848,17 @@ func _food_spot(id: int, x: int, y: int, tick_now: int) -> int:
 			population.food_spot[id] = shared
 			population.food_spot_day[id] = day
 			return shared
-	var plant: int = _search_food_from(x, y, int(population.food_reach[id]))
+	var plant: int = _search_food_from(x, y, -1)
 	_food_cache[key] = plant
 	population.food_spot[id] = plant
 	population.food_spot_day[id] = day
 	return plant
 
-## La strada è chiusa dall'acqua: si rinuncia all'obiettivo e, se era una
-## pianta, per il resto della giornata si cercherà solo più vicino. Senza
-## questo, chi non riesce ad arrivare a una pianta la sceglierebbe di nuovo a
-## ogni decisione e resterebbe fermo finché non muore di fame.
-func _note_blocked(id: int, target_x_value: int, target_y_value: int) -> void:
-	var pop: LifePopulation = population
-	pop.food_spot[id] = -1
-	pop.food_spot_day[id] = -1
-	var distance: int = absi(int(pop.pos_x[id]) - target_x_value) \
-			+ absi(int(pop.pos_y[id]) - target_y_value)
-	pop.food_reach[id] = maxi(0, distance - 1)
-
 ## La pianta con cibo più vicina che la persona può davvero raggiungere: si parte
 ## dalla ricerca della natura e, se la pianta trovata è oltre un braccio d'acqua
 ## (un'altra isola di terra), si ripete con un raggio più corto finché non se ne
-## trova una sulla propria isola. Senza questo, chi è su una riva punterebbe per
-## sempre una pianta irraggiungibile e morirebbe di fame.
+## trova una sulla propria isola. `limit` è il raggio massimo considerato (un
+## valore negativo vuol dire «quello dei dati»).
 func _search_food_from(x: int, y: int, limit: int) -> int:
 	if _nature == null:
 		return -1
@@ -868,15 +885,13 @@ func _search_food_from(x: int, y: int, limit: int) -> int:
 		radius = max_radius
 	return -1
 
-func _set_goal(id: int, action_id: int, x: int, y: int) -> void:
-	population.action[id] = action_id
-	population.target_x[id] = x
-	population.target_y[id] = y
-
+## Chiude l'obiettivo: nessuna azione, nessuna destinazione, nessun cammino.
 func _clear_goal(id: int) -> void:
 	population.action[id] = LifePopulation.ACTION_NONE
 	population.target_x[id] = -1
 	population.target_y[id] = -1
+	population.path[id] = PackedInt32Array()
+	population.path_step[id] = 0
 
 ## L'acqua non si calpesta e nemmeno le lingue di terra strette (vedi
 ## _build_navigation); fuori mappa non si va.
@@ -888,82 +903,122 @@ func _walkable(x: int, y: int) -> bool:
 		return false
 	return _safe[cell] != 0
 
-## UN passo di una casella verso l'obiettivo: prima l'asse x, poi l'asse y. Se
-## l'acqua chiude il passo diretto, la persona costeggia l'ostacolo tenendo la
-## stessa direzione finché non ritrova il passo diretto libero: senza questo chi
-## ha un lago davanti resta fermo per sempre. Se anche il costeggiamento è
-## chiuso, rinuncia (il chiamante chiude l'obiettivo). Vero se si è mossa.
-func _take_step(id: int, target_x_value: int, target_y_value: int) -> bool:
+## UN passo lungo il percorso calcolato quando è stato fissato l'obiettivo: la
+## persona avanza di una casella per tick e non ricalcola mai il cammino. Falso
+## se il percorso è esaurito o non porta più da dove la persona sta (per esempio
+## perché il terreno è cambiato sotto i suoi piedi).
+@warning_ignore("integer_division")
+func _follow_path(id: int) -> bool:
 	var pop: LifePopulation = population
-	var x: int = int(pop.pos_x[id])
-	var y: int = int(pop.pos_y[id])
-	var detour: int = int(pop.detour[id])
-	if detour != 0:
-		var next: Vector2i = _neighbour(x, y, detour)
-		if next.x >= 0:
-			pop.pos_x[id] = next.x
-			pop.pos_y[id] = next.y
-			return true
-		pop.detour[id] = 0
-	if x != target_x_value and _walkable(x + (1 if target_x_value > x else -1), y):
-		pop.pos_x[id] = x + (1 if target_x_value > x else -1)
-		pop.detour[id] = 0
-		return true
-	if y != target_y_value and _walkable(x, y + (1 if target_y_value > y else -1)):
-		pop.pos_y[id] = y + (1 if target_y_value > y else -1)
-		pop.detour[id] = 0
-		return true
-	# Passo diretto chiuso: si costeggia. Si prova prima l'asse che non era in
-	# gioco, poi l'altro, sempre nello stesso ordine (deterministico).
-	var order: Array[int] = []
-	if x != target_x_value:
-		order.append(2)
-		order.append(-2)
-		order.append(1)
-		order.append(-1)
-	else:
-		order.append(1)
-		order.append(-1)
-		order.append(2)
-		order.append(-2)
-	for direction: int in order:
-		var sideways: Vector2i = _neighbour(x, y, direction)
-		if sideways.x >= 0:
-			pop.detour[id] = direction
-			pop.pos_x[id] = sideways.x
-			pop.pos_y[id] = sideways.y
-			return true
-	return false
+	var route: PackedInt32Array = pop.path[id]
+	var step: int = int(pop.path_step[id])
+	if step <= 0 or step >= route.size():
+		return false
+	var pos_x_value: int = int(pop.pos_x[id])
+	var pos_y_value: int = int(pop.pos_y[id])
+	if route[step - 1] != pos_y_value * _map_size + pos_x_value:
+		return false
+	var cell: int = route[step]
+	var x: int = cell % _map_size
+	var y: int = (cell - x) / _map_size
+	var dx: int = x - pos_x_value
+	var dy: int = y - pos_y_value
+	if dx * dx + dy * dy != 1 or not _walkable(x, y):
+		return false
+	pop.pos_x[id] = x
+	pop.pos_y[id] = y
+	pop.path_step[id] = step + 1
+	return true
 
-## Casella vicina nella direzione indicata (1 est, -1 ovest, 2 sud, -2 nord);
-## (-1, -1) se è fuori mappa, acqua o lingua di terra stretta.
-func _neighbour(x: int, y: int, direction: int) -> Vector2i:
-	var next_x: int = x
-	var next_y: int = y
-	if direction == 1:
-		next_x += 1
-	elif direction == -1:
-		next_x -= 1
-	elif direction == 2:
-		next_y += 1
-	elif direction == -2:
-		next_y -= 1
-	else:
-		return Vector2i(-1, -1)
-	if not _walkable(next_x, next_y):
-		return Vector2i(-1, -1)
-	return Vector2i(next_x, next_y)
+## Fissa l'obiettivo della persona e, se serve, ne calcola il percorso una volta
+## sola con AStarGrid2D. Se la destinazione è la stessa di prima e il cammino è
+## ancora buono non si ricalcola niente. Falso se l'obiettivo non è raggiungibile
+## a piedi: in quel caso viene ricordato per oggi, così la decisione successiva
+## sceglie altro.
+func _set_goal(id: int, action_id: int, x: int, y: int) -> bool:
+	var pop: LifePopulation = population
+	var same_place: bool = int(pop.target_x[id]) == x and int(pop.target_y[id]) == y
+	pop.action[id] = action_id
+	pop.target_x[id] = x
+	pop.target_y[id] = y
+	if same_place and _route_usable(id, x, y):
+		return true
+	return _plot_route(id, x, y)
 
-## Vero se da (x, y) esiste almeno un passo verso (target_x, target_y) con la
-## stessa regola del movimento: prima l'asse x, poi l'asse y.
-func _step_possible(x: int, y: int, target_x_value: int, target_y_value: int) -> bool:
-	if x == target_x_value and y == target_y_value:
-		return true
-	if x != target_x_value and _walkable(x + (1 if target_x_value > x else -1), y):
-		return true
-	if y != target_y_value and _walkable(x, y + (1 if target_y_value > y else -1)):
-		return true
-	return false
+## Vero se il cammino salvato porta ancora all'obiettivo passando per la casella
+## dove la persona si trova adesso: allora un altro A* sarebbe sprecato.
+func _route_usable(id: int, x: int, y: int) -> bool:
+	var pop: LifePopulation = population
+	var route: PackedInt32Array = pop.path[id]
+	var step: int = int(pop.path_step[id])
+	if step <= 0 or step >= route.size():
+		return false
+	if route[route.size() - 1] != y * _map_size + x:
+		return false
+	return route[step - 1] == int(pop.pos_y[id]) * _map_size + int(pop.pos_x[id])
+
+## Calcola il cammino dalla casella attuale all'obiettivo e lo salva per la
+## persona (indici di casella, più l'indice del primo passo). Falso, con
+## l'obiettivo ricordato come irraggiungibile, se non esiste un cammino.
+func _plot_route(id: int, x: int, y: int) -> bool:
+	var pop: LifePopulation = population
+	pop.path[id] = PackedInt32Array()
+	pop.path_step[id] = 0
+	var from_x: int = int(pop.pos_x[id])
+	var from_y: int = int(pop.pos_y[id])
+	if not _in_map(from_x, from_y) or not _in_map(x, y) or _astar == null:
+		_note_unreachable(id, x, y)
+		return false
+	var points: Array[Vector2i] = _astar.get_id_path(Vector2i(from_x, from_y), Vector2i(x, y))
+	path_searches += 1
+	if points.is_empty():
+		_note_unreachable(id, x, y)
+		return false
+	var route: PackedInt32Array = PackedInt32Array()
+	route.resize(points.size())
+	for index: int in range(points.size()):
+		var point: Vector2i = points[index]
+		route[index] = point.y * _map_size + point.x
+	pop.path[id] = route
+	pop.path_step[id] = 1
+	return true
+
+## Obiettivo irraggiungibile: si rinuncia e lo si ricorda per oggi, così la
+## persona non lo sceglie di nuovo a ogni decisione (vale per magazzino, piazza,
+## casa e piante). Al primo obiettivo fallito di una nuova giornata la lista
+## vecchia si svuota.
+func _note_unreachable(id: int, x: int, y: int) -> void:
+	var pop: LifePopulation = population
+	var day: int = _day_of(last_tick)
+	if int(pop.blocked_day[id]) != day:
+		pop.blocked[id].clear()
+		pop.blocked_day[id] = day
+	if not _in_map(x, y):
+		return
+	var cell: int = y * _map_size + x
+	if not pop.blocked[id].has(cell):
+		pop.blocked[id].append(cell)
+
+## Gli obiettivi già rivelatisi irraggiungibili oggi da questa persona; vuota se
+## non ne ha. Si legge una volta per decisione, così il controllo costa quasi
+## niente quando non c'è niente di bloccato.
+func _blocked_today(id: int, tick_now: int) -> PackedInt32Array:
+	var pop: LifePopulation = population
+	if int(pop.blocked_day[id]) != _day_of(tick_now):
+		return PackedInt32Array()
+	return pop.blocked[id]
+
+## Vero se la casella è fra gli obiettivi già falliti oggi.
+func _blocked_in(blocked_cells: PackedInt32Array, x: int, y: int) -> bool:
+	if blocked_cells.is_empty():
+		return false
+	if x < 0 or y < 0 or x >= _map_size or y >= _map_size:
+		return false
+	return blocked_cells.has(y * _map_size + x)
+
+## Vero se la casella sta dentro la mappa.
+func _in_map(x: int, y: int) -> bool:
+	return _map != null and x >= 0 and y >= 0 and x < _map_size and y < _map_size
 
 ## Curva logistica: ~0 sotto il centro, ~1 sopra.
 static func _logistic(value: float, midpoint: float, steepness: float) -> float:
@@ -981,9 +1036,6 @@ func _daily(world: World, tick_now: int) -> void:
 	_daily_births(world, tick_now, stream)
 	_daily_construction(world, tick_now)
 	_daily_couples(world, tick_now, stream)
-	for id: int in range(population.count()):
-		if population.alive[id] != 0:
-			population.food_reach[id] = -1
 	_scarcity = _compute_scarcity()
 
 ## Vecchiaia e malattia: una volta al giorno, una probabilità per fascia d'età.
@@ -1458,13 +1510,36 @@ func _bind_world(world: World) -> void:
 	_map = _terrain.map if _terrain != null else null
 	_map_size = _map.size if _map != null else 0
 	_build_navigation()
+	# La mappa appena letta è già quella buona: gli eventi passati non contano.
+	_nav_event_id = world.events.count()
+
+## Il terreno cambia solo se un comando lo tocca: gli eventi lo dicono. Si
+## leggono solo i nuovi (gli id crescono di uno, vedi EventLog.add), così il
+## controllo costa una ricerca nel registro per tick e non una scansione intera.
+func _follow_terrain_changes(world: World) -> void:
+	var changed: bool = false
+	var seen: int = _nav_event_id
+	while true:
+		var event: Dictionary = world.events.get_event(seen + 1)
+		if event.is_empty():
+			break
+		seen += 1
+		var type: String = str(event["type"])
+		if type == TerrainSystem.EVENT_CHANGED or type == TerrainSystem.EVENT_GENERATED:
+			changed = true
+	_nav_event_id = seen
+	if not changed:
+		return
+	_build_navigation()
+	_build_ground_field()
 
 ## Costruisce la mappa di navigazione leggendo i biomi: una casella è
 ## calpestabile se non è acqua e non è una lingua di terra stretta (acqua su due
-## lati su quattro). Le lingue strette si escludono perché con il movimento
-## goloso, che non ha ancora una ricerca del cammino, chi ci entra resta
-## intrappolato e muore di fame. Poi divide la terra calpestabile in isole
-## collegate, così nessuno cerca cibo oltre un braccio d'acqua.
+## lati su quattro). Le lingue strette restano escluse perché sono passerelle di
+## una casella che il villaggio non usa: così resta una sola isola di terra
+## compatta e il cammino non passa mai su un istmo. Poi divide la terra
+## calpestabile in isole collegate, così nessuno cerca cibo oltre un braccio
+## d'acqua, e prepara la griglia A* con cui si calcolano i percorsi.
 @warning_ignore("integer_division")
 func _build_navigation() -> void:
 	var total: int = _map_size * _map_size
@@ -1526,6 +1601,26 @@ func _build_navigation() -> void:
 				queue[tail] = cell + _map_size
 				tail += 1
 		next_component += 1
+	_build_astar()
+
+## Prepara la griglia di ricerca del cammino: la regione è la mappa intera, il
+## movimento è a quattro direzioni (mai in diagonale, che taglierebbe gli angoli
+## dell'acqua) e ogni casella non calpestabile è solida. `update()` va chiamata
+## una volta sola, prima di marcare le caselle solide.
+func _build_astar() -> void:
+	_astar = AStarGrid2D.new()
+	if _map == null or _map_size <= 0:
+		return
+	_astar.region = Rect2i(0, 0, _map_size, _map_size)
+	_astar.cell_size = Vector2(1.0, 1.0)
+	_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	_astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	_astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	_astar.update()
+	for y: int in range(_map_size):
+		for x: int in range(_map_size):
+			if not _walkable(x, y):
+				_astar.set_point_solid(Vector2i(x, y), true)
 
 ## Isola di terra della casella; -1 se la casella non è calpestabile.
 @warning_ignore("integer_division")

@@ -210,6 +210,125 @@ func test_world_save_and_resume_keeps_the_village() -> void:
 	assert_eq(resumed.state_hash(), world.state_hash(),
 			"dopo la ricarica il mondo continua esattamente allo stesso modo")
 
+## Un obiettivo raggiungibile si raggiunge: da venti caselle calpestabili sparse
+## nella terra del villaggio (sempre le stesse) una persona con obiettivo
+## «magazzino» arriva in tanti tick quanti sono i passi del percorso, uno in più
+## di margine. Il percorso deve partire da dove sta, passare solo su terra
+## calpestabile e finire sul magazzino.
+func test_goal_reachable_from_twenty_cells() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var map_size: int = _terrain_of(world).map.size
+	var warehouse: Vector2i = life.village.warehouse
+	var cells: Array[Vector2i] = _village_cells(life, map_size, warehouse, 20)
+	assert_eq(cells.size(), 20, "venti caselle di prova nella terra del villaggio")
+	var person: int = life.alive_ids()[0]
+	for cell: Vector2i in cells:
+		life.population.pos_x[person] = cell.x
+		life.population.pos_y[person] = cell.y
+		assert_true(life._set_goal(person, LifePopulation.ACTION_COLLECT,
+				warehouse.x, warehouse.y),
+				"il magazzino è raggiungibile da (%d, %d)" % [cell.x, cell.y])
+		var route: PackedInt32Array = life.population.path[person]
+		assert_true(route.size() > 0, "il percorso da (%d, %d) non è vuoto" % [cell.x, cell.y])
+		assert_eq(_cell_of(route[0], map_size), cell,
+				"il percorso parte da dove sta la persona")
+		assert_eq(_cell_of(route[route.size() - 1], map_size), warehouse,
+				"il percorso finisce sul magazzino")
+		var previous: Vector2i = cell
+		for index: int in range(1, route.size()):
+			var step: Vector2i = _cell_of(route[index], map_size)
+			assert_eq(absi(step.x - previous.x) + absi(step.y - previous.y), 1,
+					"il passo %d del percorso è adiacente al precedente" % index)
+			assert_true(life._walkable(step.x, step.y),
+					"il passo %d del percorso è su terra calpestabile" % index)
+			previous = step
+		var arrived: bool = false
+		for _tick: int in range(route.size() + 1):
+			if int(life.population.pos_x[person]) == warehouse.x \
+					and int(life.population.pos_y[person]) == warehouse.y:
+				arrived = true
+				break
+			assert_true(life._follow_path(person),
+					"un passo del percorso da (%d, %d) è possibile" % [cell.x, cell.y])
+		assert_true(arrived, "da (%d, %d) si arriva al magazzino entro %d tick"
+				% [cell.x, cell.y, route.size() + 1])
+		life._clear_goal(person)
+
+## Caselle calpestabili della terra del villaggio, prese a intervalli regolari
+## nella mappa: sempre le stesse e sparse su tutta l'isola.
+@warning_ignore("integer_division")
+func _village_cells(life: LifeSystem, map_size: int, center: Vector2i,
+		how_many: int) -> Array[Vector2i]:
+	var component: int = life._component_at(center.x, center.y)
+	var all: Array[Vector2i] = []
+	for y: int in range(map_size):
+		for x: int in range(map_size):
+			if life._walkable(x, y) and life._component_at(x, y) == component:
+				all.append(Vector2i(x, y))
+	var chosen: Array[Vector2i] = []
+	if all.is_empty():
+		return chosen
+	for index: int in range(how_many):
+		chosen.append(all[index * all.size() / how_many])
+	return chosen
+
+## Casella (x, y) dell'indice salvato nei percorsi: y * lato mappa + x.
+@warning_ignore("integer_division")
+func _cell_of(index: int, map_size: int) -> Vector2i:
+	var x: int = index % map_size
+	return Vector2i(x, (index - x) / map_size)
+
+## Nessuna morte per fame nei primi due anni, con la scorta di cibo sempre sopra
+## cento: se qualcuno muore di fame col magazzino pieno, il movimento è rotto.
+func test_no_hunger_deaths_in_the_first_two_years() -> void:
+	for seed_value: int in [WORLD_SEED, 777, 2024]:
+		var world: World = _world_with_life(seed_value)
+		var life: LifeSystem = _life_of(world)
+		var lowest_stock: int = life.village.stock
+		world.run(WorldClock.TICKS_PER_DAY)
+		for _day: int in range(2 * WorldClock.DAYS_PER_YEAR):
+			world.run(WorldClock.TICKS_PER_DAY)
+			lowest_stock = mini(lowest_stock, life.village.stock)
+		assert_eq(int(life.stats()["deaths"]["hunger"]), 0,
+				"nessuno muore di fame nei primi due anni (seme %d)" % seed_value)
+		assert_true(lowest_stock > 100, "la scorta resta sopra cento (seme %d: minimo %d)"
+				% [seed_value, lowest_stock])
+		assert_true(life.alive_count() > 0, "il villaggio è vivo dopo due anni (seme %d)" % seed_value)
+
+## Quante persone stanno a metà di un percorso.
+func _mid_path_count(life: LifeSystem) -> int:
+	var walking: int = 0
+	for id: int in life.alive_ids():
+		var step: int = int(life.population.path_step[id])
+		if step > 0 and step < life.population.path[id].size():
+			walking += 1
+	return walking
+
+## Salvare a metà percorso e ricaricare non cambia niente: i percorsi fanno parte
+## dello stato, quindi i due mondi continuano identici per altri cinquecento tick.
+func test_save_and_reload_mid_path_keeps_the_hash() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var saved_day: int = 0
+	for day: int in range(1, 41):
+		world.run(WorldClock.TICKS_PER_DAY)
+		saved_day = day
+		if _mid_path_count(life) > 0:
+			break
+	assert_true(_mid_path_count(life) > 0, "entro %d giorni qualcuno è a metà di un percorso"
+			% saved_day)
+	var saved: Dictionary = world.to_dict()
+	var fresh_systems: Array[SimSystem] = [TerrainSystem.new(), NatureSystem.new(), LifeSystem.new()]
+	var resumed: World = World.from_dict(saved, fresh_systems)
+	assert_eq(resumed.state_hash(), world.state_hash(), "il salvataggio a metà percorso torna identico")
+	assert_eq(_mid_path_count(_life_of(resumed)), _mid_path_count(life),
+			"anche i percorsi sono nello stato salvato")
+	world.run(500)
+	resumed.run(500)
+	assert_eq(resumed.state_hash(), world.state_hash(),
+			"dopo altri cinquecento tick i due mondi coincidono ancora")
+
 func test_five_years_births_ages_and_couples() -> void:
 	var world: World = _world_with_life(WORLD_SEED)
 	var life: LifeSystem = _life_of(world)

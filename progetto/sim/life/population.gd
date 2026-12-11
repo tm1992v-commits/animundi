@@ -71,12 +71,16 @@ var pregnancy_due: PackedInt32Array = PackedInt32Array()
 ## una scorciatoia per non cercare ogni ora, quindi fanno parte dello stato.
 var food_spot: PackedInt32Array = PackedInt32Array()
 var food_spot_day: PackedInt32Array = PackedInt32Array()
-## Raggio di ricerca del cibo ridotto per oggi dopo un passo bloccato: -1 vuol
-## dire «nessun limite oltre a quello dei dati».
-var food_reach: PackedInt32Array = PackedInt32Array()
-## Direzione di costeggiamento dell'ostacolo: 0 nessuna, 1 est, -1 ovest,
-## 2 sud, -2 nord. Si azzera da sola quando il passo diretto torna libero.
-var detour: PackedInt32Array = PackedInt32Array()
+## Cammino in corso verso l'obiettivo, calcolato una volta sola quando
+## l'obiettivo viene fissato: indici di casella (y * lato mappa + x) dal punto di
+## partenza all'obiettivo compreso. Vuoto = nessun cammino salvato.
+var path: Array[PackedInt32Array] = []
+## Indice del prossimo passo dentro `path`; 0 = cammino assente o esaurito.
+var path_step: PackedInt32Array = PackedInt32Array()
+## Obiettivi che oggi si sono rivelati irraggiungibili (indici di casella) e
+## giorno a cui si riferisce la lista: a ogni nuova giornata si riparte vuoti.
+var blocked: Array[PackedInt32Array] = []
+var blocked_day: PackedInt32Array = PackedInt32Array()
 
 ## Salute con cui nasce una persona nuova (dal JSON della vita).
 var start_health: float = 1.0
@@ -119,8 +123,10 @@ func add_person(p_first_name: String, p_surname: String, p_sex: int, p_birth_tic
 	pregnancy_due.append(-1)
 	food_spot.append(-1)
 	food_spot_day.append(-1)
-	food_reach.append(-1)
-	detour.append(0)
+	path.append(PackedInt32Array())
+	path_step.append(0)
+	blocked.append(PackedInt32Array())
+	blocked_day.append(-1)
 	return id
 
 ## Vero se l'id esiste ed è di una persona viva.
@@ -180,8 +186,10 @@ func set_dead(id: int, tick: int, cause: int) -> int:
 	pregnancy_due[id] = -1
 	food_spot[id] = -1
 	food_spot_day[id] = -1
-	food_reach[id] = -1
-	detour[id] = 0
+	path[id] = PackedInt32Array()
+	path_step[id] = 0
+	blocked[id] = PackedInt32Array()
+	blocked_day[id] = -1
 	partner[id] = -1
 	if freed_partner >= 0:
 		partner[freed_partner] = -1
@@ -300,8 +308,10 @@ func to_dict() -> Dictionary:
 		"pregnancy_due": pregnancy_due.duplicate(),
 		"food_spot": food_spot.duplicate(),
 		"food_spot_day": food_spot_day.duplicate(),
-		"food_reach": food_reach.duplicate(),
-		"detour": detour.duplicate(),
+		"path": _lists_table(path),
+		"path_step": path_step.duplicate(),
+		"blocked": _lists_table(blocked),
+		"blocked_day": blocked_day.duplicate(),
 	}
 
 func from_dict(d: Dictionary) -> void:
@@ -332,8 +342,10 @@ func from_dict(d: Dictionary) -> void:
 	pregnancy_due = _int_table(d.get("pregnancy_due", null))
 	food_spot = _int_table(d.get("food_spot", null))
 	food_spot_day = _int_table(d.get("food_spot_day", null))
-	food_reach = _int_table(d.get("food_reach", null))
-	detour = _int_table(d.get("detour", null))
+	path = _lists_from(d.get("path", null), count())
+	path_step = _fit_int_table(d.get("path_step", null), count(), 0)
+	blocked = _lists_from(d.get("blocked", null), count())
+	blocked_day = _fit_int_table(d.get("blocked_day", null), count(), -1)
 
 ## Tabella PackedInt32Array salvata; accetta anche un Array semplice e, se il
 ## valore manca o è del tipo sbagliato, restituisce una tabella vuota.
@@ -374,3 +386,39 @@ static func _float_table(saved: Variant) -> PackedFloat32Array:
 	for i: int in range(list.size()):
 		result[i] = float(list[i])
 	return result
+
+## Tabella per persona allineata al numero di persone: un salvataggio corto o
+## lungo viene completato col valore di riempimento, così l'id resta l'indice.
+static func _fit_int_table(saved: Variant, total: int, filler: int) -> PackedInt32Array:
+	var table: PackedInt32Array = _int_table(saved)
+	if table.size() == total:
+		return table
+	var fitted: PackedInt32Array = PackedInt32Array()
+	fitted.resize(total)
+	fitted.fill(filler)
+	var shared: int = mini(total, table.size())
+	for index: int in range(shared):
+		fitted[index] = table[index]
+	return fitted
+
+## Liste per persona (cammini, obiettivi bloccati) in forma salvabile: un Array
+## semplice con una PackedInt32Array per persona, in ordine di id.
+static func _lists_table(lists: Array[PackedInt32Array]) -> Array:
+	var saved: Array = []
+	for list: PackedInt32Array in lists:
+		saved.append(list.duplicate())
+	return saved
+
+## Ricostruisce le liste per persona da un salvataggio, una per persona viva o
+## morta: quelle che mancano restano vuote.
+static func _lists_from(saved: Variant, total: int) -> Array[PackedInt32Array]:
+	var lists: Array[PackedInt32Array] = []
+	var source: Array = []
+	if saved is Array:
+		source = saved
+	for index: int in range(total):
+		if index < source.size():
+			lists.append(_int_table(source[index]))
+		else:
+			lists.append(PackedInt32Array())
+	return lists

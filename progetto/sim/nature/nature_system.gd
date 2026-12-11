@@ -28,9 +28,9 @@ const DEFAULT_PARAMS: Dictionary = {
 		"prato": 0.03,
 		"foresta": 0.10,
 	},
-	"max_food": 12,
+	"max_food": 16,
 	"initial_food_ratio": 0.6,
-	"growth_per_day": [4, 5, 2, 0],
+	"growth_per_day": [4, 5, 3, 0],
 	"max_grow_radius": 24,
 }
 
