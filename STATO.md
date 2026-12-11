@@ -44,16 +44,22 @@
   evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
-- **RIPARTIRE DA QUI (11/12 sera):** 7b (case Kenney nel gioco) e 7c (case solide, porte, strade, riequilibrio)
-  fatti e su GitHub (08a3626). Banco 60 anni dopo il 7c: semi 12345/777/2026 → 64/57/67 vivi, 0 morti di fame,
-  29/27/29 case, ~5100-5600 ms/anno; cibo a 12 giorni ≥1600 (test). **259/259 test.**
-- **Turni con la sessione «Continuiamo»** (mai due DeepSeek insieme): 7c ✔ → **S1a (loro, carattere)** → 7d → **7e
-  dopo S1a** (entrambi toccano `bench/run_life_sim.gd`) → 8a. Avvisarsi prima di ogni lancio DeepSeek.
-- **Compiti pronti (Opus):** `compito_07d_movimento_fluido.md` (scorrimento fra caselle, `render/smooth_motion.gd`),
-  `compito_07e_lavori_visibili.md` (tagliare legna, portarla, costruire con pose visibili),
-  `compito_08a_suoni_interfaccia.md` (suoni Kenney sui pulsanti, muto salvato).
-- **Prova da fare (Opus, fuori dal gioco):** terreno procedurale contro caselle Kenney (Platformer, Nature, Hexagon
-  kit), foto affiancate 1280×720 e 480×320 → Carmelo decide (tende verso gli sprite pronti).
+- **RIPARTIRE DA QUI (12/12 notte):** su main e GitHub: S1a carattere (aa1fcc6), S1b rapporti (822de82), 7d fluido,
+  7e lavori visibili (unito in main da Opus). **306/306 test dopo l.unione.**
+- **Prossimi passi:** S1c `compiti/compito_S1c_vedere_i_rapporti.md` (scheda: carattere + rapporti, cronaca; nomi
+  dei tratti IT/EN in `i18n/strings.csv`, oggi `trait_name` dà chiavi senza traduzione) → S2 (primo furto, testimoni,
+  capo: tradurre Talk of the Town / Space Station 14 / Tracery) → **E1 economia col denaro** (Doran-Parberry,
+  BazaarBot: licenza da verificare) → S3 (secondo popolo, diplomazia: Unciv / Veloren). Analisi: `ANALISI_SOCIETA.md`.
+- **Grafica:** tutto in stile Kenney (decisione 11/12), piano in `ANALISI_MONDO_KENNEY.md` (strada A, passo 9b
+  fabbrica delle piastrelle, «meno squadrato», roccia da rivedere). La segue l'altra sessione; poi 8a suoni.
+- **Regola d'oro (Carmelo, ripetuta):** mai logica inventata, tradurre codice aperto coi suoi numeri e crediti in
+  `COPYRIGHT.md`; i ponti nostri vanno dichiarati. Fonti Neighborly/TDRS: github.com/ShiJbey (MIT).
+- **Due DeepSeek in parallelo** (prova 11/12): ognuno nella sua worktree (`ANIMUNDI_DIR=…`), file diversi; chi
+  finisce dopo unisce e rilancia i test. Note S1b: test `test_render.test_runner_speed_multiplies_ticks` misura il
+  tempo reale, può fallire sotto carico; bench 10 anni S1b +6,6 %, 60 anni +10 %.
+- **Visione (Carmelo 11/12):** The Sims + Age of Empires + GTA 6; villaggi medievali e città futuristiche, isole,
+  pirati, polizia, guerre; in futuro «vivi un personaggio» e multiplayer (regola in CLAUDE.md sui comandi).
+  Prima un villaggio piccolo che funziona, poi si aggiunge.
 - **Regole nuove (Carmelo 11/12, in CLAUDE.md):** caselle solide per le strutture con porta, strade; movimento
   fluido nel disegno; lavori visibili. `data/life.json`: `road_weight` = `ground_weight` = 1.0 (1.6/1.0 costava +22 %).
 - **Difetti grafici aperti:** sugli sprite delle case la faccia illuminata è a destra mentre il terreno è illuminato
