@@ -292,6 +292,24 @@ func people_within(x: int, y: int, radius: int) -> PackedInt32Array:
 			ids.append(id)
 	return ids
 
+## Id delle persone VIVE che stanno socializzando e sono già arrivate sul loro
+## obiettivo (azione SOCIALIZE, destinazione fissata e raggiunta): chi è ancora
+## in cammino non c'è, e nemmeno chi ha già chiuso l'obiettivo. Ordine crescente
+## di id.
+func socializing_ids() -> PackedInt32Array:
+	var ids: PackedInt32Array = PackedInt32Array()
+	for id: int in range(count()):
+		if alive[id] == 0 or action[id] != ACTION_SOCIALIZE:
+			continue
+		var goal_x: int = target_x[id]
+		var goal_y: int = target_y[id]
+		if goal_x < 0 or goal_y < 0:
+			continue
+		if pos_x[id] != goal_x or pos_y[id] != goal_y:
+			continue
+		ids.append(id)
+	return ids
+
 ## Stato completo delle persone; è anche il formato di salvataggio.
 func to_dict() -> Dictionary:
 	return {

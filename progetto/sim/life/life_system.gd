@@ -456,6 +456,12 @@ func nearest_person(x: int, y: int, radius: int) -> int:
 func people_within(x: int, y: int, radius: int) -> PackedInt32Array:
 	return population.people_within(x, y, radius)
 
+## Id delle persone VIVE che stanno socializzando e sono già arrivate sul loro
+## obiettivo (in piazza), in ordine crescente: chi è ancora in cammino non c'è.
+## È la funzione con cui il blocco delle credenze fa raccontare i miracoli.
+func socializing_ids() -> PackedInt32Array:
+	return population.socializing_ids()
+
 ## Le case con i loro abitanti vivi: indice, posizione e id degli abitanti.
 func houses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []

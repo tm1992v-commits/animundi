@@ -552,6 +552,58 @@ func test_people_within_radius_in_id_order() -> void:
 	for index: int in range(1, crowd.size()):
 		assert_true(crowd[index - 1] < crowd[index], "l'elenco è in ordine crescente di id")
 
+## Chi socializza ed è già arrivato sul posto è nell'elenco; chi è ancora in
+## cammino, chi fa altro e chi è morto no. È la funzione con cui il blocco delle
+## credenze fa raccontare i miracoli in piazza.
+func test_socializing_ids_lists_only_those_arrived() -> void:
+	var world: World = _world_with_life(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	assert_true(ids.size() >= 3, "servono almeno tre persone vive")
+	if ids.size() < 3:
+		return
+	var plaza: Vector2i = life.village.plaza
+	# Tutti fuori scena, senza azione: nessuno socializza.
+	for id: int in ids:
+		life.population.pos_x[id] = 5000
+		life.population.pos_y[id] = 5000
+		life.population.target_x[id] = -1
+		life.population.target_y[id] = -1
+		life.population.action[id] = LifePopulation.ACTION_NONE
+	assert_true(life.socializing_ids().is_empty(), "senza azione nessuno socializza")
+	# ids[0] è in cammino verso la piazza: non è ancora arrivato.
+	life.population.pos_x[ids[0]] = plaza.x + 5
+	life.population.pos_y[ids[0]] = plaza.y
+	life.population.target_x[ids[0]] = plaza.x
+	life.population.target_y[ids[0]] = plaza.y
+	life.population.action[ids[0]] = LifePopulation.ACTION_SOCIALIZE
+	assert_true(life.socializing_ids().is_empty(), "chi è in cammino non è nell'elenco")
+	# ids[1] è arrivato in piazza e socializza; ids[2] fa altro.
+	life.population.pos_x[ids[1]] = plaza.x
+	life.population.pos_y[ids[1]] = plaza.y
+	life.population.target_x[ids[1]] = plaza.x
+	life.population.target_y[ids[1]] = plaza.y
+	life.population.action[ids[1]] = LifePopulation.ACTION_SOCIALIZE
+	life.population.pos_x[ids[2]] = plaza.x - 1
+	life.population.pos_y[ids[2]] = plaza.y
+	life.population.target_x[ids[2]] = plaza.x - 1
+	life.population.target_y[ids[2]] = plaza.y
+	life.population.action[ids[2]] = LifePopulation.ACTION_SLEEP
+	assert_eq(life.socializing_ids(), PackedInt32Array([ids[1]]),
+			"nell'elenco c'è solo chi socializza ed è arrivato")
+	# Anche ids[0] arriva: l'elenco è in ordine crescente di id.
+	life.population.pos_x[ids[0]] = plaza.x
+	life.population.pos_y[ids[0]] = plaza.y
+	assert_eq(life.socializing_ids(), PackedInt32Array([ids[0], ids[1]]),
+			"due arrivati, in ordine crescente di id")
+	# Un morto esce dall'elenco anche se l'azione è rimasta «socializza».
+	life.population.set_dead(ids[0], 0, LifePopulation.CAUSE_OLD_AGE)
+	assert_eq(life.socializing_ids(), PackedInt32Array([ids[1]]), "un morto non socializza")
+	# Chi ha chiuso l'obiettivo (destinazione tolta) non è più in piazza a parlare.
+	life.population.target_x[ids[1]] = -1
+	life.population.target_y[ids[1]] = -1
+	assert_true(life.socializing_ids().is_empty(), "senza destinazione non si racconta niente")
+
 func test_close_relations() -> void:
 	var population: LifePopulation = LifePopulation.new()
 	var grandpa: int = population.add_person("A", "S", LifePopulation.SEX_MALE, 0, -1, -1, 0, 0, 0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5)

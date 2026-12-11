@@ -2,8 +2,12 @@
 extends TestCase
 ## Test del blocco «credenze»: chi è vivo attorno a un miracolo se lo ricorda,
 ## chi sta fuori raggio no, il colpito sempre (se vivo), il tipo di miracolo
-## preso dai dati, il tetto dei ricordi per persona, il salvataggio a metà, il
-## determinismo e un potere nuovo aggiunto solo nei dati.
+## preso dai dati, il tetto dei ricordi per persona, la fede e la paura che
+## crescono e calano, i racconti in piazza, l'oblio dei ricordi deboli e dei
+## morti, il miracolo dimenticato quando nessun vivo lo ricorda, le tabelle che
+## non crescono più senza limite, il salvataggio a metà (anche di un mondo con
+## racconti e anche da un salvataggio vecchio), il determinismo e un potere
+## nuovo aggiunto solo nei dati.
 
 const WORLD_SEED: int = 12345
 const START_HOUR: int = 8
@@ -12,6 +16,9 @@ const START_HOUR: int = 8
 const FAR: int = 5000
 const CEILING_PARAMS_PATH: String = "/tmp/animundi_test_belief_ceiling.json"
 const NEW_KIND_PARAMS_PATH: String = "/tmp/animundi_test_belief_new_kind.json"
+const TALK_PARAMS_PATH: String = "/tmp/animundi_test_belief_talk.json"
+const SILENT_PARAMS_PATH: String = "/tmp/animundi_test_belief_silent.json"
+const OBLIVION_PARAMS_PATH: String = "/tmp/animundi_test_belief_oblivion.json"
 
 ## Mondo completo come nel gioco: terreno, natura, vita e credenze.
 func _world_with_belief(seed_value: int,
@@ -57,6 +64,36 @@ func _hide_everyone(life: LifeSystem) -> void:
 	for id: int in life.alive_ids():
 		_place(life, id, FAR, FAR)
 
+## Mette una persona dove vuole e le dà l'azione «socializza» con la
+## destinazione già raggiunta: è così che il blocco delle credenze la vede in
+## piazza a raccontare e ascoltare.
+func _make_socializing(life: LifeSystem, person: int, x: int, y: int) -> void:
+	_place(life, person, x, y)
+	life.population.action[person] = LifePopulation.ACTION_SOCIALIZE
+	life.population.target_x[person] = x
+	life.population.target_y[person] = y
+
+## Ricordi sentiti dire (fonte «heard») di una persona.
+func _heard_memories(belief: BeliefSystem, person: int) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for memory: Dictionary in belief.memories_of(person):
+		if str(memory["source"]) == BeliefSystem.SOURCE_HEARD:
+			found.append(memory)
+	return found
+
+## Porta il mondo a eseguire un tick di nuova giornata (quello in cui il blocco
+## delle credenze fa sbiadire i ricordi e annota i miracoli dimenticati).
+func _run_to_new_day(world: World) -> void:
+	var missing: int = (WorldClock.TICKS_PER_DAY - world.clock.tick % WorldClock.TICKS_PER_DAY) \
+			% WorldClock.TICKS_PER_DAY
+	world.run(missing + 1)
+
+## Parametri predefiniti con la probabilità di racconto indicata.
+func _params_with_tell_chance(chance: float) -> Dictionary:
+	var params: Dictionary = BeliefSystem.DEFAULT_PARAMS.duplicate(true)
+	params["tell_chance"] = chance
+	return params
+
 ## Un miracolo di guarigione sulla prima persona viva, con il suo tick.
 func _heal_first(world: World) -> void:
 	var life: LifeSystem = _life_of(world)
@@ -83,8 +120,10 @@ func test_nearby_people_remember_far_ones_do_not() -> void:
 	if divine.is_empty():
 		return
 	var event_id: int = int(divine[0]["id"])
-	assert_eq(belief.witnesses_of(event_id), PackedInt32Array([victim, near]),
-			"vedono il miracolo solo i vivi entro il raggio, in ordine di id")
+	assert_eq(belief.witness_count(event_id), 2,
+			"vedono il miracolo solo i vivi entro il raggio: due")
+	assert_eq(belief.memories_of(victim).size(), 1, "il colpito se lo ricorda")
+	assert_eq(belief.memories_of(near).size(), 1, "e chi gli sta vicino pure")
 	var near_memories: Array[Dictionary] = belief.memories_of(near)
 	assert_eq(near_memories.size(), 1, "chi è vicino se lo ricorda")
 	if not near_memories.is_empty():
@@ -122,8 +161,7 @@ func test_the_healed_remembers_and_the_killed_does_not_count() -> void:
 	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": healed}, world.clock.tick)
 	world.step()
 	var heal_event: int = int(_events_of_type(world, LifeSystem.EVENT_DIVINE_HEAL)[0]["id"])
-	assert_eq(belief.witnesses_of(heal_event), PackedInt32Array([healed]),
-			"il colpito, anche da solo, è sempre testimone")
+	assert_eq(belief.witness_count(heal_event), 1, "il colpito, anche da solo, è sempre testimone")
 	assert_eq(belief.memories_of(healed).size(), 1, "e se lo ricorda")
 	assert_eq(belief.remembering_count(heal_event), 1, "vivo: conta fra chi ricorda")
 	var killed: int = ids[1]
@@ -132,7 +170,7 @@ func test_the_healed_remembers_and_the_killed_does_not_count() -> void:
 	world.step()
 	var kill_event: int = int(_events_of_type(world, LifeSystem.EVENT_DIVINE_KILL)[0]["id"])
 	assert_false(life.population.is_alive(killed), "il colpito è morto")
-	assert_true(belief.witnesses_of(kill_event).is_empty(), "un morto non è testimone")
+	assert_eq(belief.witness_count(kill_event), 0, "un morto non è testimone")
 	assert_eq(belief.memories_of(killed).size(), 0, "e non riceve ricordi")
 	assert_eq(belief.remembering_count(kill_event), 0, "nessun vivo lo ricorda")
 
@@ -189,7 +227,7 @@ func test_memory_ceiling_keeps_the_newest() -> void:
 		assert_eq(int(memories[1]["event_id"]), int(heals[3]["id"]), "e l'ultimo")
 		assert_eq(belief.remembering_count(int(heals[0]["id"])), 0,
 				"il ricordo buttato fuori non si conta più, anche se il testimone è vivo")
-		assert_eq(belief.witnesses_of(int(heals[0]["id"])).size(), 1,
+		assert_eq(belief.witness_count(int(heals[0]["id"])), 1,
 				"ma resta segnato che quel testimone ha visto")
 
 func test_save_and_resume_mid_way_keeps_the_hash() -> void:
@@ -292,6 +330,374 @@ func test_belief_json_matches_defaults() -> void:
 			"i valori predefiniti nel codice devono restare uguali a data/belief.json")
 	assert_true(_same_values(BeliefSystem.merged_params(loaded as Dictionary),
 			BeliefSystem.DEFAULT_PARAMS), "i parametri completi coincidono con i predefiniti")
+
+## Prepara una piazza con un narratore che ha visto un miracolo e un ascoltatore
+## che non l'ha visto; tutti gli altri restano fuori scena. Il magazzino pieno e
+## i bisogni appagati tengono i due in piazza a socializzare invece di mandarli a
+## raccogliere. Restituisce gli id in gioco e il miracolo visto.
+func _stage_story(world: World) -> Dictionary:
+	var life: LifeSystem = _life_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var narrator: int = ids[0]
+	var listener: int = ids[1]
+	var plaza: Vector2i = life.village.plaza
+	_place(life, narrator, plaza.x, plaza.y)
+	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": narrator}, world.clock.tick)
+	world.step()
+	var event_id: int = -1
+	var divine: Array[Dictionary] = _events_of_type(world, LifeSystem.EVENT_DIVINE_HEAL)
+	if not divine.is_empty():
+		event_id = int(divine[0]["id"])
+	life.village.stock = int(life.village_info()["stock_capacity"])
+	for person: int in [narrator, listener]:
+		life.population.hunger[person] = 1.0
+		life.population.energy[person] = 1.0
+		life.population.social[person] = 0.0
+		_make_socializing(life, person, plaza.x, plaza.y)
+	return {
+		"narrator": narrator,
+		"listener": listener,
+		"event_id": event_id,
+		"x": plaza.x,
+		"y": plaza.y,
+	}
+
+## Vero se nel blocco c'è almeno un ricordo sentito dire.
+func _has_heard(belief: BeliefSystem) -> bool:
+	var saved: Dictionary = belief.to_dict()
+	var memories: Dictionary = saved["memories"]
+	var sources: PackedStringArray = memories["source"]
+	return sources.has(BeliefSystem.SOURCE_HEARD)
+
+## Fede e paura: un dono alza la fede, una punizione la paura, il tetto è 1,0 e
+## a ogni nuova giornata i due valori calano.
+func test_gifts_raise_faith_and_punishments_raise_fear() -> void:
+	var world: World = _world_with_belief(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var victim: int = ids[0]
+	_place(life, victim, 20, 20)
+	var faith_gain: float = float(belief.params["faith_gain"])
+	var fear_gain: float = float(belief.params["fear_gain"])
+	var initial: float = float(belief.params["initial_strength"])
+	assert_eq(belief.faith_of(victim), 0.0, "chi non ha visto niente non ha fede")
+	assert_eq(belief.fear_of(victim), 0.0, "e nemmeno paura")
+	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": victim}, world.clock.tick)
+	world.step()
+	assert_true(is_equal_approx(belief.faith_of(victim), faith_gain * initial),
+			"un dono alza la fede di faith_gain volte la forza del ricordo")
+	assert_eq(belief.fear_of(victim), 0.0, "e non tocca la paura")
+	world.commands.push(LifeSystem.COMMAND_HARM, {"id": victim, "amount": 0.2}, world.clock.tick)
+	world.step()
+	assert_true(is_equal_approx(belief.fear_of(victim), fear_gain * initial),
+			"una punizione alza la paura di fear_gain volte la forza del ricordo")
+	assert_true(is_equal_approx(belief.faith_of(victim), faith_gain * initial),
+			"e non tocca la fede")
+	for _gift: int in range(10):
+		world.commands.push(LifeSystem.COMMAND_HEAL, {"id": victim}, world.clock.tick)
+		world.step()
+	assert_eq(belief.faith_of(victim), 1.0, "dieci doni non portano la fede oltre 1,0")
+	var faith_before: float = belief.faith_of(victim)
+	var fear_before: float = belief.fear_of(victim)
+	_run_to_new_day(world)
+	assert_true(belief.faith_of(victim) < faith_before, "la fede cala a ogni nuova giornata")
+	assert_true(belief.fear_of(victim) < fear_before, "la paura cala a ogni nuova giornata")
+	assert_true(belief.faith_of(victim) >= 0.0 and belief.fear_of(victim) >= 0.0,
+			"e nessuna delle due va sotto zero")
+
+## I racconti: due persone che socializzano in piazza, una ricorda il miracolo e
+## l'altra no; dopo qualche ora l'altra ne ha un ricordo «sentito dire», più
+## debole di `story_factor`.
+func test_a_memory_passes_from_mouth_to_mouth() -> void:
+	assert_true(_write_json(TALK_PARAMS_PATH, _params_with_tell_chance(1.0)),
+			"scrivo i parametri con il racconto sempre riuscito")
+	var world: World = _world_with_belief(WORLD_SEED, TALK_PARAMS_PATH)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	assert_true(life.alive_count() >= 2, "servono almeno due persone vive")
+	var stage: Dictionary = _stage_story(world)
+	var narrator: int = int(stage["narrator"])
+	var listener: int = int(stage["listener"])
+	var event_id: int = int(stage["event_id"])
+	var story_factor: float = float(belief.params["story_factor"])
+	var seen: Array[Dictionary] = belief.memories_of(narrator)
+	var heard: Array[Dictionary] = []
+	if event_id >= 0 and seen.size() == 1:
+		assert_eq(belief.memories_of(listener).size(), 0, "l'ascoltatore non c'era al miracolo")
+		for _hour: int in range(4):
+			world.run(WorldClock.TICKS_PER_HOUR)
+			heard = _heard_memories(belief, listener)
+			if not heard.is_empty():
+				break
+	DirAccess.remove_absolute(TALK_PARAMS_PATH)
+	assert_eq(seen.size(), 1, "il narratore ricorda il miracolo di persona")
+	assert_eq(heard.size(), 1, "dopo qualche ora in piazza l'ascoltatore ha il racconto")
+	if heard.is_empty() or seen.is_empty():
+		return
+	var story: Dictionary = heard[0]
+	assert_eq(str(story["source"]), BeliefSystem.SOURCE_HEARD, "il ricordo è «sentito dire»")
+	assert_eq(int(story["event_id"]), event_id, "è lo stesso miracolo")
+	assert_eq(str(story["kind"]), BeliefSystem.KIND_GIFT, "dello stesso tipo")
+	assert_eq(Vector2i(int(story["x"]), int(story["y"])),
+			Vector2i(int(stage["x"]), int(stage["y"])), "e dello stesso luogo")
+	assert_true(is_equal_approx(float(story["strength"]),
+			float(seen[0]["strength"]) * story_factor),
+			"la forza è quella del narratore ridotta da story_factor")
+	assert_eq(int(story["tick"]) % WorldClock.TICKS_PER_HOUR, 0,
+			"il ricordo è datato all'ora del racconto")
+	assert_true(belief.faith_of(listener) > 0.0, "e il dono sentito alza la fede di chi ascolta")
+
+## Con `tell_chance` a zero in piazza non si racconta niente.
+func test_with_no_tell_chance_nothing_is_told() -> void:
+	assert_true(_write_json(SILENT_PARAMS_PATH, _params_with_tell_chance(0.0)),
+			"scrivo i parametri con il racconto impossibile")
+	var world: World = _world_with_belief(WORLD_SEED, SILENT_PARAMS_PATH)
+	var belief: BeliefSystem = _belief_of(world)
+	var stage: Dictionary = _stage_story(world)
+	var listener: int = int(stage["listener"])
+	for _hour: int in range(6):
+		world.run(WorldClock.TICKS_PER_HOUR)
+	DirAccess.remove_absolute(SILENT_PARAMS_PATH)
+	assert_true(_belief_of(world).memories_of(int(stage["narrator"])).size() >= 1,
+			"il narratore ricorda il suo miracolo")
+	assert_eq(belief.memories_of(listener).size(), 0,
+			"con tell_chance 0 l'ascoltatore non riceve niente")
+	assert_eq(belief.faith_of(listener), 0.0, "e la sua fede resta a zero")
+
+## Oblio: un ricordo nato sotto `forget_below` sparisce alla nuova giornata.
+func test_weak_memories_fade_away() -> void:
+	var params: Dictionary = BeliefSystem.DEFAULT_PARAMS.duplicate(true)
+	params["initial_strength"] = 0.05
+	assert_true(_write_json(OBLIVION_PARAMS_PATH, params), "scrivo i parametri di prova")
+	var world: World = _world_with_belief(WORLD_SEED, OBLIVION_PARAMS_PATH)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var seer: int = ids[0]
+	_place(life, seer, 25, 25)
+	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": seer}, world.clock.tick)
+	world.step()
+	DirAccess.remove_absolute(OBLIVION_PARAMS_PATH)
+	var memories: Array[Dictionary] = belief.memories_of(seer)
+	assert_eq(memories.size(), 1, "il ricordo nasce lo stesso")
+	if not memories.is_empty():
+		assert_true(float(memories[0]["strength"]) < float(belief.params["forget_below"]),
+				"ed è già sotto la soglia dell'oblio")
+	_run_to_new_day(world)
+	assert_eq(belief.memories_of(seer).size(), 0,
+			"alla nuova giornata il ricordo sotto forget_below sparisce")
+
+## I morti non ricordano: i loro ricordi si tolgono alla nuova giornata.
+func test_dead_people_do_not_remember() -> void:
+	var world: World = _world_with_belief(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var seer: int = ids[0]
+	_place(life, seer, 25, 25)
+	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": seer}, world.clock.tick)
+	world.step()
+	var divine: Array[Dictionary] = _events_of_type(world, LifeSystem.EVENT_DIVINE_HEAL)
+	assert_eq(divine.size(), 1, "il miracolo è avvenuto")
+	assert_eq(belief.memories_of(seer).size(), 1, "il vivo se lo ricorda")
+	life.population.set_dead(seer, world.clock.tick, LifePopulation.CAUSE_OLD_AGE)
+	assert_eq(belief.memories_of(seer).size(), 1,
+			"un morto porta il ricordo con sé fino alla fine della giornata")
+	_run_to_new_day(world)
+	assert_eq(belief.memories_of(seer).size(), 0,
+			"alla nuova giornata i ricordi dei morti si tolgono")
+	if not divine.is_empty():
+		assert_eq(belief.remembering_count(int(divine[0]["id"])), 0, "e nessun vivo lo ricorda")
+
+## Quando muore l'ultimo che ricorda, il miracolo è dimenticato: un solo evento
+## nel registro, una volta sola, e `miracle_info` lo dice.
+func test_the_last_witness_death_forgets_the_miracle_once() -> void:
+	var world: World = _world_with_belief(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var first: int = ids[0]
+	var second: int = ids[1]
+	_place(life, first, 30, 30)
+	_place(life, second, 32, 30)
+	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": first}, world.clock.tick)
+	world.step()
+	var divine: Array[Dictionary] = _events_of_type(world, LifeSystem.EVENT_DIVINE_HEAL)
+	assert_eq(divine.size(), 1, "il miracolo è avvenuto")
+	if divine.is_empty():
+		return
+	var event_id: int = int(divine[0]["id"])
+	assert_eq(belief.witness_count(event_id), 2, "l'hanno visto in due")
+	assert_eq(belief.remembering_count(event_id), 2, "e in due lo ricordano")
+	var info: Dictionary = belief.miracle_info(event_id)
+	assert_false(bool(info.get("forgotten", true)), "finché qualcuno ricorda non è dimenticato")
+	assert_eq(int(info.get("forgotten_tick", -2)), BeliefSystem.NOT_FORGOTTEN,
+			"e non ha un tick di oblio")
+	life.population.set_dead(first, world.clock.tick, LifePopulation.CAUSE_OLD_AGE)
+	life.population.set_dead(second, world.clock.tick, LifePopulation.CAUSE_OLD_AGE)
+	_run_to_new_day(world)
+	var forgotten: Array[Dictionary] = _events_of_type(world,
+			BeliefSystem.EVENT_MIRACLE_FORGOTTEN)
+	assert_eq(forgotten.size(), 1, "un solo miracle_forgotten nel registro")
+	info = belief.miracle_info(event_id)
+	assert_true(bool(info.get("forgotten", false)), "miracle_info dice che è dimenticato")
+	assert_eq(int(info.get("witnesses", 0)), 2, "con i due testimoni di quando è avvenuto")
+	assert_eq(int(info.get("remembering", -1)), 0, "e nessuno che lo ricorda oggi")
+	assert_eq(belief.remembering_count(event_id), 0, "nessun vivo lo ricorda")
+	if not forgotten.is_empty():
+		assert_eq(int(forgotten[0]["subject"]), event_id, "l'evento punta al miracolo")
+		var data: Dictionary = forgotten[0]["data"]
+		assert_eq(int(data["witnesses"]), 2, "con quanti l'avevano visto")
+		assert_eq(int(data["days"]), 1, "e i giorni passati dal miracolo")
+	_run_to_new_day(world)
+	assert_eq(_events_of_type(world, BeliefSystem.EVENT_MIRACLE_FORGOTTEN).size(), 1,
+			"e non si annota una seconda volta")
+
+## Tabelle limitate: cinque anni di mondo vero con una guarigione a stagione. Le
+## righe dei miracoli sono una per miracolo (mai una per testimone), i ricordi
+## restano sotto il tetto per persona e i racconti avvengono davvero.
+func test_tables_stay_bounded_over_five_years() -> void:
+	var world: World = _world_with_belief(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var max_memories: int = int(belief.params["max_memories_per_person"])
+	var seasons: int = WorldClock.SEASONS_PER_YEAR * 5
+	var over_ceiling: bool = false
+	var heard_seen: bool = false
+	for season: int in range(seasons):
+		var alive: PackedInt32Array = life.alive_ids()
+		if alive.is_empty():
+			break
+		var target_person: int = alive[season % alive.size()]
+		world.commands.push(LifeSystem.COMMAND_HEAL, {"id": target_person}, world.clock.tick)
+		for _day: int in range(WorldClock.DAYS_PER_SEASON):
+			world.run(WorldClock.TICKS_PER_DAY)
+			if heard_seen and over_ceiling:
+				continue
+			var living: PackedInt32Array = life.alive_ids()
+			var total: int = 0
+			for person: int in living:
+				var count: int = belief.memories_of(person).size()
+				if count > max_memories:
+					over_ceiling = true
+				total += count
+			if total > living.size() * max_memories:
+				over_ceiling = true
+			if not heard_seen:
+				heard_seen = _has_heard(belief)
+	var divine: int = _events_of_type(world, LifeSystem.EVENT_DIVINE_HEAL).size()
+	assert_true(divine >= seasons - 1, "le guarigioni di prova sono state applicate")
+	assert_eq(belief.miracles().size(), divine,
+			"le righe dei miracoli sono una per miracolo, mai una per testimone")
+	assert_false(over_ceiling, "nessuno supera il tetto dei ricordi per persona")
+	assert_true(heard_seen, "in cinque anni i racconti avvengono davvero")
+	var mood: Dictionary = belief.village_mood()
+	assert_true(float(mood["faith"]) >= 0.0 and float(mood["faith"]) <= 1.0,
+			"la fede media del villaggio resta fra 0 e 1")
+	assert_true(int(mood["believers"]) <= life.alive_count(),
+			"i credenti sono al massimo i vivi")
+	# La cronaca resta leggera: oltre ai miracoli visti e dimenticati non si annota
+	# niente, nessun evento per ogni racconto.
+	var witnessed: int = _events_of_type(world, BeliefSystem.EVENT_MIRACLE_WITNESSED).size()
+	var forgotten: int = _events_of_type(world, BeliefSystem.EVENT_MIRACLE_FORGOTTEN).size()
+	assert_eq(witnessed, divine, "un miracle_witnessed per miracolo")
+	assert_true(forgotten <= divine, "al massimo un miracle_forgotten per miracolo")
+
+## Salvataggio a metà con racconti già avvenuti: salva e riprende identico,
+## stesso seme e stessi comandi danno lo stesso `state_hash`.
+func test_save_and_resume_keeps_faith_fear_and_stories() -> void:
+	assert_true(_write_json(TALK_PARAMS_PATH, _params_with_tell_chance(1.0)),
+			"scrivo i parametri con il racconto sempre riuscito")
+	var saved_world: World = _world_with_belief(WORLD_SEED, TALK_PARAMS_PATH)
+	var twin: World = _world_with_belief(WORLD_SEED, TALK_PARAMS_PATH)
+	for world: World in [saved_world, twin]:
+		_stage_story(world)
+		world.run(WorldClock.TICKS_PER_HOUR * 2)
+	assert_true(_has_heard(_belief_of(saved_world)), "prima del salvataggio un racconto è avvenuto")
+	var saved: Dictionary = saved_world.to_dict()
+	var fresh: Array[SimSystem] = [TerrainSystem.new(), NatureSystem.new(), LifeSystem.new(),
+			BeliefSystem.new(TALK_PARAMS_PATH)]
+	var resumed: World = World.from_dict(saved, fresh)
+	assert_eq(resumed.state_hash(), saved_world.state_hash(),
+			"il salvataggio torna identico, fede, paura e racconti compresi")
+	var resumed_belief: BeliefSystem = resumed.get_system(BeliefSystem.SYSTEM_NAME) as BeliefSystem
+	assert_eq(resumed_belief.to_dict(), _belief_of(saved_world).to_dict(),
+			"ricordi, fede, paura, miracoli e ultimo id visto sono nello stato salvato")
+	# Un altro miracolo e due ore di racconti dopo la ricarica: i tre mondi devono
+	# restare identici.
+	for world: World in [saved_world, resumed, twin]:
+		_stage_story(world)
+		world.run(WorldClock.TICKS_PER_HOUR * 3)
+	DirAccess.remove_absolute(TALK_PARAMS_PATH)
+	assert_eq(resumed.state_hash(), twin.state_hash(),
+			"salvato e ripreso continua esattamente come un mondo mai salvato")
+	assert_eq(saved_world.state_hash(), twin.state_hash(),
+			"e il mondo che non è stato ricaricato fa lo stesso")
+
+## Un salvataggio del 5a (senza fede, paura e tabella dei miracoli, con la vecchia
+## tabella dei testimoni) si carica senza errori.
+func test_a_save_without_the_new_keys_loads() -> void:
+	var world: World = _world_with_belief(WORLD_SEED)
+	var life: LifeSystem = _life_of(world)
+	var belief: BeliefSystem = _belief_of(world)
+	var ids: PackedInt32Array = life.alive_ids()
+	_hide_everyone(life)
+	var seer: int = ids[0]
+	_place(life, seer, 30, 30)
+	world.commands.push(LifeSystem.COMMAND_HEAL, {"id": seer}, world.clock.tick)
+	world.step()
+	var divine: Array[Dictionary] = _events_of_type(world, LifeSystem.EVENT_DIVINE_HEAL)
+	assert_eq(divine.size(), 1, "un miracolo prima del salvataggio")
+	if divine.is_empty():
+		return
+	var event_id: int = int(divine[0]["id"])
+	assert_eq(belief.memories_of(seer).size(), 1, "con il suo ricordo")
+	var saved: Dictionary = world.to_dict()
+	var entries: Array = saved["systems"]
+	var legacy_done: bool = false
+	for index: int in range(entries.size()):
+		var entry: Dictionary = entries[index]
+		if str(entry["name"]) != BeliefSystem.SYSTEM_NAME:
+			continue
+		var state: Dictionary = entry["state"]
+		var memories: Dictionary = state["memories"]
+		var persons: PackedInt32Array = memories["person"]
+		var events: PackedInt32Array = memories["event"]
+		var witness_event: PackedInt32Array = PackedInt32Array()
+		var witness_person: PackedInt32Array = PackedInt32Array()
+		for memory_index: int in range(persons.size()):
+			witness_event.append(events[memory_index])
+			witness_person.append(persons[memory_index])
+		var legacy: Dictionary = {
+			"last_event_id": int(state["last_event_id"]),
+			"memories": memories.duplicate(true),
+			"witnesses": {"event": witness_event, "person": witness_person},
+		}
+		entries[index] = {"name": BeliefSystem.SYSTEM_NAME, "state": legacy}
+		legacy_done = true
+	assert_true(legacy_done, "lo stato delle credenze è riscritto nel formato del 5a")
+	saved["systems"] = entries
+	var fresh: Array[SimSystem] = [TerrainSystem.new(), NatureSystem.new(), LifeSystem.new(),
+			BeliefSystem.new()]
+	var resumed: World = World.from_dict(saved, fresh)
+	var resumed_belief: BeliefSystem = resumed.get_system(BeliefSystem.SYSTEM_NAME) as BeliefSystem
+	assert_eq(resumed_belief.memories_of(seer), belief.memories_of(seer),
+			"i ricordi del salvataggio vecchio si caricano")
+	assert_eq(resumed_belief.faith_of(seer), 0.0, "senza fede salvata si riparte da zero")
+	assert_eq(resumed_belief.fear_of(seer), 0.0, "e senza paura")
+	assert_true(resumed_belief.miracles().is_empty(),
+			"senza la tabella dei miracoli non se ne conosce nessuno")
+	assert_eq(resumed_belief.witness_count(event_id), 0, "nemmeno i testimoni")
+	assert_eq(resumed_belief.miracle_info(event_id), {}, "e la scheda del miracolo è vuota")
+	# Il mondo continua senza errori: la nuova giornata non deve rompere niente.
+	resumed.run(WorldClock.TICKS_PER_DAY)
+	assert_true(_life_of(resumed).alive_count() > 0, "dopo la ricarica il mondo va avanti")
 
 ## Scrive un dizionario in un file JSON; falso se non ci riesce.
 func _write_json(path: String, data: Dictionary) -> bool:
