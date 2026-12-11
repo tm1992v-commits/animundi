@@ -34,10 +34,20 @@ Prerequisiti già fatti: 7c (strutture solide, porte, strade) e 7d (movimento fl
 ## File
 Modificabili: "progetto/sim/life/", "progetto/sim/nature/", "progetto/data/", "progetto/render/", "progetto/ui/",
 "progetto/i18n/strings.csv", "progetto/tests/", "progetto/bench/", "docs/screenshots/".
-NON toccare: `progetto/sim/core/`, `progetto/sim/terrain/`, `progetto/sim/belief/`, `progetto/project.godot` (se
+NON toccare: `progetto/sim/core/`, `progetto/sim/terrain/`, `progetto/sim/belief/`, `progetto/sim/persona/`,
+`progetto/sim/social/` e `progetto/game/simulation_runner.gd` (li cambia l'altra sessione in parallelo: S1b), `progetto/project.godot` (se
 l'editor lo riscrive: `git show HEAD:progetto/project.godot > progetto/project.godot`), `strumenti/`, `COPYRIGHT.md`.
 
 ## Vincoli
+**Novità dopo la scrittura del compito (11/12 sera):**
+- Il 7d è fatto: `render/smooth_motion.gd` (`SmoothMotion`) dà posizione disegnata e direzione di ogni persona;
+  pose e oggetti in mano si disegnano lì, non sulla casella.
+- S1a è fatto: `sim/persona/` (tratti di carattere). Non serve per il 7e, non toccarlo.
+- In `bench/run_life_sim.gd` aggiungi solo colonne nuove in fondo (legna, tagli, lavoro di cantiere): l'altra
+  sessione ci aggiunge 2 righe per il blocco sociale e uniremo a mano.
+- **Regola nuova in CLAUDE.md (futuro giocatore e multiplayer):** le azioni nuove (`chop`, `build`) vengono scelte
+  in un punto solo, che può ricevere anche un comando dall'esterno (`apply_command`) al posto della decisione
+  automatica. Basta che la scelta passi da una funzione unica con l'azione come dato; non serve il giocatore ora.
 Blocchi separati: vita e natura parlano come già fanno per le piante (stesso schema), nessun accesso nuovo diretto.
 Determinismo e salvataggi (anche quelli vecchi: legna e azioni nuove con valori di partenza). Regole di `CLAUDE.md`
 su caselle (strutture solide, porte, strade) e movimento fluido. Prestazioni: niente ricerca su tutta la mappa per
