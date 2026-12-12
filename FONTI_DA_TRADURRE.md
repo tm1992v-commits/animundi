@@ -34,3 +34,6 @@ senza «o successive»), Sebastian Lague Ecosystem (senza licenza), Ensemble/CiF
 licenza), Cataclysm DDA e grafica 0 A.D. (CC BY-SA 3.0). **Non hanno la meccanica cercata:** Neighborly (nessun crimine
 in nessuna versione), Talk of the Town pubblico (niente sistema di conoscenza/pettegolezzo). Brogue CE (AGPL-3.0):
 mostri che rubano sempre (non per scelta), utile solo come idea per «ruba e scappa».
+**Grafica esclusa dal repository (12/12):** ITHappy «Free» (ithappystudios.com/free, es. Animals Free 3D): uso
+commerciale sì, ma vietato distribuire i file «così come sono»: non possono stare nel nostro GitHub pubblico AGPL.
+Solo se un giorno si fa una build chiusa con file separati, e dopo aver chiesto a ITHappy.
