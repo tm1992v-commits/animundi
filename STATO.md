@@ -63,8 +63,28 @@
 - **Fonti verificate 12/12:** Talk of the Town pubblico NON ha il sistema di conoscenza/pettegolezzo (solo
   nell'articolo); Neighborly non ha furti; nessun codice aperto trovato per «decidere di rubare» e per il capo che
   punisce: per ora il furto parte solo con un comando (`life_steal`).
-- **RIPARTIRE DA QUI (12/12 notte):** su main e GitHub: S1a carattere (aa1fcc6), S1b rapporti (822de82), 7d fluido,
-  7e lavori visibili (unito in main da Opus). **306/306 test dopo l'unione.**
+- **RIPARTIRE DA QUI (12/12 mattina presto, sessione notturna da solo con ok di Carmelo):** su main e GitHub
+  **S1c** (scheda: carattere al femminile/maschile, 5 rapporti con pallino e «non ricambiato» per tono, Cronaca di
+  migliori amici e nemici col perché), **S2a** (furto col comando `life_steal`, testimoni entro 24, −20 fino a −60,
+  ricordo 1,5 giorni: Veloren rtsim GPL-3.0+, crediti in COPYRIGHT.md), **S2b** (pulsante «Fai rubare» nella scheda,
+  furto in Cronaca e Libro; misurato: in ogni momento ~12 persone su 31 possono rubare). **340/340 test.**
+  **IN CORSO: A1 animali selvatici** (Widelands `critter.cc`, GPL-2.0+) nel ramo `compito-A1` (worktree nella
+  cartella temporanea di Claude): formule tradotte e verificate da Opus sul sorgente; problema trovato = con 42
+  animali sparsi si estinguono in 4 mesi (effetto Allee) → si passa a branchi (`herd`/`herds`). Poi: disegno degli
+  animali (A1b), caccia/pesca/allevamento (Widelands: hunter, fisher, fishbreeder, gamekeeper, reindeer_farm).
+- **Registro delle fonti da tradurre: `FONTI_DA_TRADURRE.md`** (tutte le meccaniche trovate, con file e stato).
+- **S2c approvato (Carmelo 12/12):** le persone decidono da sole di rubare con la regola di Mesa «Epstein Civil
+  Violence» (Apache-2.0, `mesa/examples/advanced/epstein_civil_violence/agents.py`: agisce se
+  `bisogno − paura·P(arresto) > 0,1`, `P = 1 − exp(−2,3·round(guardie/attivi visti))`, guardie che arrestano con
+  prigione 0…max); la punizione del capo da Minerva (BSD-3, `systems.py`/`actions.py`: −50 prestigio, condanna).
+  Ponte nostro dichiarato: ribellione → furto di cibo (bisogno = fame × egoismo). Dopo A1.
+  Altre fonti utili viste: Mesa `sugarscape_g1mt` (economia e commercio → E1), `wolf_sheep` (prede e predatori),
+  `alliance_formation` (S3), `virus_on_network` (epidemie/voci); Minerva (alleanze, guerre, tasse, rivolte,
+  colpi di stato, doni e aiuti, eredità del trono).
+- **Grafica degli animali (Carmelo 12/12):** «metti tutto quello che abbiamo già pronto, se poi vogliamo sistemare
+  sistemiamo»: Kenney Cube Pets (coniglio, cervo, volpe; cane → lupo, mucca → bisonte) e Quaternius (pecora).
+  Solo se uno stile diverso crea problemi tecnici: immagine procedurale per quel solo animale/oggetto/persona.
+- **Prima (12/12 notte):** S1a carattere (aa1fcc6), S1b rapporti (822de82), 7d fluido, 7e lavori visibili.
 - **Prossimi passi:** S1c `compiti/compito_S1c_vedere_i_rapporti.md` (scheda: carattere + rapporti, cronaca; nomi
   dei tratti IT/EN in `i18n/strings.csv`, oggi `trait_name` dà chiavi senza traduzione) → S2 (primo furto, testimoni,
   capo: tradurre Talk of the Town / Space Station 14 / Tracery) → **E1 economia col denaro** (Doran-Parberry,
