@@ -29,16 +29,57 @@ const CAUSE_KEYS: PackedStringArray = [
 const SEX_KEYS: PackedStringArray = ["sex_male", "sex_female"]
 
 ## Tipi di evento che finiscono nella cronaca. `miracle_witnessed` resta fuori
-## di proposito: sarebbe un doppione della voce del potere.
+## di proposito: sarebbe un doppione della voce del potere. Di
+## `relation_changed` (i cambi di etichetta fra due persone) entrano solo le
+## etichette di `CHRONICLE_RELATION_LABELS`: gli altri cambi sono troppi e
+## riempirebbero la cronaca di «sono diventati conoscenti».
 const CHRONICLE_TYPES: PackedStringArray = [
 	"birth", "couple", "house_built", "death", "village_founded",
 	"divine_heal", "divine_harm", "divine_kill",
-	"miracle_forgotten", "place_born", "place_faded",
+	"miracle_forgotten", "place_born", "place_faded", "relation_changed",
+]
+## Le sole etichette di `relation_changed` che si raccontano nella cronaca: una
+## migliore amicizia e un nemico. Le altre (conoscente, amico, antipatia,
+## rivale) cambiano troppo spesso per essere una storia.
+const CHRONICLE_RELATION_LABELS: PackedStringArray = [
+	SocialSystem.LABEL_BEST_FRIEND, SocialSystem.LABEL_ENEMY,
 ]
 ## Tipi di evento che finiscono nel Libro degli interventi.
 const BOOK_TYPES: PackedStringArray = ["divine_heal", "divine_harm", "divine_kill"]
 ## Quanti ricordi mostra la scheda di una persona, dal più forte.
 const MEMORY_LIMIT: int = 8
+## Quanti rapporti mostra la scheda di una persona (la famiglia ha la sua
+## sezione e non entra qui), dal più forte in su: prima chi conta di più, amico
+## o nemico che sia.
+## Tratti che hanno una forma femminile nel CSV.
+const FEMALE_TRAIT_KEYS: PackedStringArray = [
+	"trait_skeptical_f", "trait_gullible_f", "trait_traitorous_f", "trait_introverted_f", "trait_extroverted_f", "trait_adventurous_f", "trait_charismatic_f", "trait_awkward_f", "trait_ambitious_f", "trait_lazy_f", "trait_calm_f", "trait_energetic_f", "trait_lethargic_f", "trait_confident_f", "trait_insecure_f", "trait_flirtatious_f",
+]
+const RELATION_LIMIT: int = 5
+## Prefisso della chiave di traduzione dell'etichetta di un rapporto:
+## `relation_friend`, con la desinenza del sesso (`_m`/`_f`) di chi la riceve.
+const RELATION_PREFIX: String = "relation_"
+## I tre colori del rapporto, detti a parole: verde per gli amici, grigio per i
+## conoscenti, rosso per chi non li sopporta. Il colore vero lo sceglie
+## l'interfaccia (`PersonCard`).
+const TONE_GOOD: String = "good"
+const TONE_NEUTRAL: String = "neutral"
+const TONE_BAD: String = "bad"
+## Le etichette del blocco «social» che sono un'amicizia o un'ostilità vera: le
+## altre sono conoscenze e non colorano il pallino.
+const RELATION_GOOD_LABELS: PackedStringArray = [
+	SocialSystem.LABEL_FRIEND, SocialSystem.LABEL_GOOD_FRIEND,
+	SocialSystem.LABEL_BEST_FRIEND,
+]
+const RELATION_BAD_LABELS: PackedStringArray = [
+	SocialSystem.LABEL_DISLIKE, SocialSystem.LABEL_RIVAL, SocialSystem.LABEL_ENEMY,
+]
+## Pezzi delle cause di un rapporto (`SocialSystem.why`, scritto nei dati
+## `cause` dell'evento `relation_changed`): i passi passivi e la compatibilità
+## sono quelli che si leggono nella cronaca.
+const CAUSE_PASSIVE_PREFIX: String = "passi "
+const CAUSE_COMPATIBILITY_PREFIX: String = "compatibility "
+const CAUSE_FAMILY: String = "family"
 ## Pallini dell'indicatore di forza di un ricordo («●●●○○»).
 const MEMORY_DOTS: int = 5
 const MEMORY_DOT_FULL: String = "●"
@@ -105,6 +146,27 @@ const ALL_KEYS: PackedStringArray = [
 	"card_partner", "card_children", "card_siblings", "card_biography",
 	"card_no_biography", "card_powers", "card_follow", "card_follow_stop", "card_close",
 	"card_belief", "card_faith", "card_fear", "card_no_memory",
+	"card_traits", "card_no_traits", "card_relations", "card_no_relations",
+	"card_relation_one_sided",
+	"relation_acquaintance_m", "relation_acquaintance_f",
+	"relation_friend_m", "relation_friend_f",
+	"relation_good_friend_m", "relation_good_friend_f",
+	"relation_best_friend_m", "relation_best_friend_f",
+	"relation_dislike_m", "relation_dislike_f",
+	"relation_rival_m", "relation_rival_f",
+	"relation_enemy_m", "relation_enemy_f",
+	"chron_relation_best_friend", "chron_relation_enemy_m", "chron_relation_enemy_f",
+	"chron_relation_why_family", "chron_relation_why_after",
+	"chron_relation_why_similar", "chron_relation_why_different",
+	"trait_skeptical", "trait_gullible", "trait_loyal", "trait_traitorous",
+	"trait_introverted", "trait_extroverted", "trait_compassionate", "trait_callous",
+	"trait_adventurous", "trait_cautious", "trait_charismatic", "trait_awkward",
+	"trait_ambitious", "trait_lazy", "trait_hot_headed", "trait_calm",
+	"trait_optimistic", "trait_pessimistic", "trait_energetic", "trait_lethargic",
+	"trait_genius", "trait_simpleminded", "trait_intelligent", "trait_charitable",
+	"trait_selfish", "trait_confident", "trait_insecure", "trait_friendly",
+	"trait_flirtatious", "trait_drinks_too_much", "trait_betraying",
+	"trait_skeptical_f", "trait_gullible_f", "trait_traitorous_f", "trait_introverted_f", "trait_extroverted_f", "trait_adventurous_f", "trait_charismatic_f", "trait_awkward_f", "trait_ambitious_f", "trait_lazy_f", "trait_calm_f", "trait_energetic_f", "trait_lethargic_f", "trait_confident_f", "trait_insecure_f", "trait_flirtatious_f",
 	"power_heal", "power_harm", "power_kill", "power_kill_question", "power_kill_yes",
 	"power_cancel",
 	"hud_title_date", "hud_compact_date", "hud_stats", "hud_speed_line", "hud_fps",
@@ -197,29 +259,62 @@ static func person_name_cached(life: LifeSystem, id: int, cache: Dictionary) -> 
 static func person_name(life: LifeSystem, id: int) -> String:
 	return person_name_cached(life, id, {})
 
-## Vero se l'evento è di un tipo che la cronaca mostra.
+## Vero se l'evento è di un tipo che la cronaca mostra. Per i cambi di rapporto
+## conta anche l'etichetta: entrano solo le migliori amicizie e i nemici.
 static func is_chronicle_event(event: Dictionary) -> bool:
-	return CHRONICLE_TYPES.has(str(event.get("type", "")))
+	var type: String = str(event.get("type", ""))
+	if not CHRONICLE_TYPES.has(type):
+		return false
+	if type != SocialSystem.EVENT_RELATION_CHANGED:
+		return true
+	var data: Dictionary = event.get("data", {})
+	return CHRONICLE_RELATION_LABELS.has(str(data.get("label", "")))
 
 # --- cronaca e Libro degli interventi ---------------------------------------
 
 ## Ultime voci della cronaca, dalla più recente. Ogni voce ha `key`, `text`,
 ## `person` (id da aprire, -1 se nessuno), `tick` e `date`.
+##
+## Una migliore amicizia si racconta al plurale («sono diventati migliori
+## amici»), quindi le due righe che il blocco «social» scrive quando il
+## sentimento è reciproco (A→B e B→A nello stesso tick) sarebbero la stessa
+## notizia due volte: la seconda si salta.
 static func chronicle_entries(world: World, life: LifeSystem, limit: int) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	if world == null:
 		return entries
 	var cache: Dictionary = {}
+	var seen: Dictionary = {}
 	var id: int = world.events.count()
 	while id >= 1 and entries.size() < limit:
 		var event: Dictionary = world.events.get_event(id)
 		id -= 1
 		if event.is_empty() or not is_chronicle_event(event):
 			continue
+		var pair: String = _mutual_pair_key(event)
+		if not pair.is_empty():
+			if seen.has(pair):
+				continue
+			seen[pair] = true
 		var entry: Dictionary = event_entry(event, life, cache, world)
 		if not entry.is_empty():
 			entries.append(entry)
 	return entries
+
+## Impronta della coppia per le notizie che si raccontano al plurale (la
+## migliore amicizia): stringa vuota per gli altri eventi. Le due righe di uno
+## stesso tick hanno la stessa impronta.
+static func _mutual_pair_key(event: Dictionary) -> String:
+	if str(event.get("type", "")) != SocialSystem.EVENT_RELATION_CHANGED:
+		return ""
+	var data: Dictionary = event.get("data", {})
+	if str(data.get("label", "")) != SocialSystem.LABEL_BEST_FRIEND:
+		return ""
+	var first: int = int(event.get("subject", -1))
+	var second: int = int(data.get("other", -1))
+	if first < 0 or second < 0:
+		return ""
+	return "%d|%d|%d" % [mini(first, second), maxi(first, second), int(event.get("tick", 0))]
 
 ## Voci del Libro degli interventi (gli eventi `divine_*`, cioè i comandi
 ## divini accettati), dalla più recente: cosa, quando, su chi, la conseguenza
@@ -340,11 +435,34 @@ static func event_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 			key = "chron_place_faded_cursed" if faded_kind == BeliefSystem.KIND_CURSED \
 					else "chron_place_faded_sacred"
 			args = [place_x, place_y, date]
+		"relation_changed":
+			# A senso unico: la riga dice chi lo pensa (`subject`), quindi si
+			# legge «Anna considera Luca un nemico». Una migliore amicizia è
+			# l'unica che si racconta al plurale.
+			var other: int = int(data.get("other", -1))
+			var mine_name: String = person_name_cached(life, subject, cache)
+			var other_name: String = person_name_cached(life, other, cache)
+			if mine_name.is_empty() or other_name.is_empty():
+				return {}
+			var other_female: bool = false
+			if life != null:
+				other_female = int(life.person_info(other).get("sex", LifePopulation.SEX_MALE)) \
+						== LifePopulation.SEX_FEMALE
+			var label_now: String = str(data.get("label", ""))
+			key = "chron_relation_" + label_now
+			if label_now == SocialSystem.LABEL_ENEMY:
+				key = gendered("chron_relation_enemy", other_female)
+			args = [mine_name, other_name, date]
 		_:
 			return {}
+	var entry_text: String = text(key) % args
+	if type == SocialSystem.EVENT_RELATION_CHANGED:
+		var reason: String = relation_why(data.get("cause", []))
+		if not reason.is_empty():
+			entry_text += "\n" + reason
 	return {
 		"key": key,
-		"text": text(key) % args,
+		"text": entry_text,
 		"person": person,
 		"tick": tick,
 		"date": date,
@@ -545,6 +663,167 @@ static func _near_plaza(world: World, life: LifeSystem, x: int, y: int) -> bool:
 	if plaza_x < 0 or plaza_y < 0:
 		return false
 	return absi(x - plaza_x) + absi(y - plaza_y) <= PLACE_NEAR_PLAZA
+
+# --- carattere e rapporti ----------------------------------------------------
+
+## Il blocco «persona» del mondo (null se non c'è): da lì vengono i tratti di
+## carattere.
+static func persona_of(world: World) -> PersonaSystem:
+	if world == null:
+		return null
+	return world.get_system(PersonaSystem.SYSTEM_NAME) as PersonaSystem
+
+## Il blocco «social» del mondo (null se non c'è): da lì vengono i rapporti.
+static func social_of(world: World) -> SocialSystem:
+	if world == null:
+		return null
+	return world.get_system(SocialSystem.SYSTEM_NAME) as SocialSystem
+
+## Nome tradotto di un tratto di carattere dalla sua chiave (quella che dà il
+## blocco «persona», `trait_compassionate`); stringa vuota se manca la chiave.
+## Per una donna si usa la forma `<chiave>_f` quando il CSV ce l'ha (solo i
+## tratti che in italiano cambiano: «Avventurosa», «Calma»…).
+static func trait_label(trait_key: String, female: bool = false) -> String:
+	if trait_key.is_empty():
+		return ""
+	if female and FEMALE_TRAIT_KEYS.has(trait_key + "_f"):
+		return text(trait_key + "_f")
+	return text(trait_key)
+
+## I tratti di carattere di una persona, tradotti e nell'ordine dei posti del
+## blocco «persona». Vuoto se il blocco non c'è o se la persona non ne ha.
+static func trait_labels(world: World, person: int) -> PackedStringArray:
+	var labels: PackedStringArray = PackedStringArray()
+	var persona: PersonaSystem = persona_of(world)
+	if persona == null or person < 0:
+		return labels
+	var life: LifeSystem = world.get_system(LifeSystem.SYSTEM_NAME) as LifeSystem
+	var female: bool = life != null and int(life.person_info(person).get("sex",
+			LifePopulation.SEX_MALE)) == LifePopulation.SEX_FEMALE
+	for trait_id: String in persona.traits_of(person):
+		var label: String = trait_label(persona.trait_name(trait_id), female)
+		if not label.is_empty():
+			labels.append(label)
+	return labels
+
+## Chiave della traduzione dell'etichetta di un rapporto (`SocialSystem.LABEL_*`)
+## con la desinenza del sesso di chi la riceve; vuota per «famiglia» (ha la sua
+## sezione nella scheda) e per «non c'è rapporto».
+static func relation_label_key(label_id: String, female: bool) -> String:
+	if label_id == SocialSystem.LABEL_FAMILY or label_id == SocialSystem.LABEL_UNKNOWN:
+		return ""
+	return gendered(RELATION_PREFIX + label_id, female)
+
+## Il rapporto a parole: `TONE_GOOD` per un'amicizia, `TONE_BAD` per
+## un'antipatia o peggio, `TONE_NEUTRAL` per una conoscenza.
+static func relation_tone(label_id: String) -> String:
+	if RELATION_GOOD_LABELS.has(label_id):
+		return TONE_GOOD
+	if RELATION_BAD_LABELS.has(label_id):
+		return TONE_BAD
+	return TONE_NEUTRAL
+
+## I rapporti di una persona da mostrare nella scheda: la famiglia resta fuori
+## (ha la sua sezione), dal più forte |opinione| in giù, al massimo `limit`.
+## Ogni voce ha `person` (l'altro), `name`, `label` (l'id dell'etichetta),
+## `key`, `label_text`, `opinion`, `tone`, `reciprocal_label`, `one_sided`
+## (l'altro non la pensa allo stesso modo) e `text` (la riga intera).
+static func relation_rows(world: World, life: LifeSystem, person: int,
+		limit: int = RELATION_LIMIT) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var social: SocialSystem = social_of(world)
+	if social == null or life == null or person < 0:
+		return rows
+	var cache: Dictionary = {}
+	for relation: Dictionary in social.relations_of(person):
+		if bool(relation.get("family", false)):
+			continue
+		var other: int = int(relation.get("other", -1))
+		var name: String = person_name_cached(life, other, cache)
+		if name.is_empty():
+			continue
+		var female: bool = int(life.person_info(other).get("sex", LifePopulation.SEX_MALE)) \
+				== LifePopulation.SEX_FEMALE
+		var label_id: String = str(relation.get("label", ""))
+		var key: String = relation_label_key(label_id, female)
+		if key.is_empty():
+			continue
+		var reciprocal: String = social.label(other, person)
+		var row: Dictionary = {
+			"person": other,
+			"name": name,
+			"label": label_id,
+			"key": key,
+			"label_text": text(key),
+			"opinion": int(relation.get("reputation", 0)),
+			"tone": relation_tone(label_id),
+			"reciprocal_label": reciprocal,
+			"one_sided": relation_one_sided(label_id, reciprocal),
+		}
+		row["text"] = relation_text(row)
+		rows.append(row)
+	rows.sort_custom(_relation_row_before)
+	while rows.size() > limit:
+		rows.pop_back()
+	return rows
+
+## Ordine delle righe dei rapporti: prima chi conta di più, amico o nemico che
+## sia (|opinione|), a parità l'opinione più alta, poi l'id minore.
+## Vero se l'altro non ricambia: il suo sentimento ha un tono diverso (amico da
+## una parte, conoscente o antipatia dall'altra) oppure non conosce affatto
+## questa persona. «Amico» e «buon amico» hanno lo stesso tono: sono ricambiati.
+static func relation_one_sided(label_id: String, reciprocal: String) -> bool:
+	if reciprocal == SocialSystem.LABEL_UNKNOWN or reciprocal.is_empty():
+		return true
+	return relation_tone(label_id) != relation_tone(reciprocal)
+
+static func _relation_row_before(first: Dictionary, second: Dictionary) -> bool:
+	var first_abs: int = absi(int(first.get("opinion", 0)))
+	var second_abs: int = absi(int(second.get("opinion", 0)))
+	if first_abs != second_abs:
+		return first_abs > second_abs
+	var first_value: int = int(first.get("opinion", 0))
+	var second_value: int = int(second.get("opinion", 0))
+	if first_value != second_value:
+		return first_value > second_value
+	return int(first.get("person", 0)) < int(second.get("person", 0))
+
+## La riga di un rapporto come si legge nella scheda: «Anna Rossi — Amica
+## (non ricambiato)».
+static func relation_text(relation: Dictionary) -> String:
+	var line: String = "%s — %s" % [str(relation.get("name", "")),
+			str(relation.get("label_text", ""))]
+	if bool(relation.get("one_sided", false)):
+		line += " " + text("card_relation_one_sided")
+	return line
+
+## Il «perché» corto di un cambio di rapporto, dai dati `cause` dell'evento
+## (`SocialSystem.why`): «dopo 14 incontri, caratteri simili». Stringa vuota se
+## le cause non dicono niente di breve.
+static func relation_why(cause: Variant) -> String:
+	if not (cause is Array):
+		return ""
+	var parts: PackedStringArray = PackedStringArray()
+	var passive: int = 0
+	var compatibility: int = 0
+	var family: bool = false
+	for value: Variant in Array(cause):
+		var line: String = str(value)
+		if line.begins_with(CAUSE_PASSIVE_PREFIX):
+			passive = line.trim_prefix(CAUSE_PASSIVE_PREFIX).strip_edges().to_int()
+		elif line.begins_with(CAUSE_COMPATIBILITY_PREFIX):
+			compatibility = line.trim_prefix(CAUSE_COMPATIBILITY_PREFIX).strip_edges().to_int()
+		elif line == CAUSE_FAMILY:
+			family = true
+	if family:
+		parts.append(text("chron_relation_why_family"))
+	if passive > 0:
+		parts.append(text("chron_relation_why_after") % passive)
+	if compatibility > 0:
+		parts.append(text("chron_relation_why_similar"))
+	elif compatibility < 0:
+		parts.append(text("chron_relation_why_different"))
+	return ", ".join(parts)
 
 # --- riga dei poteri ---------------------------------------------------------
 

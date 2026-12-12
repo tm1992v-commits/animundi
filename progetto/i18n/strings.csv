@@ -63,6 +63,13 @@ chron_place_born_sacred_far,"Nasce un luogo sacro in (%d, %d) · %s","A sacred p
 chron_place_born_cursed_far,"Nasce un luogo maledetto in (%d, %d) · %s","A cursed place is born at (%d, %d) · %s"
 chron_place_faded_sacred,"Svanisce il luogo sacro in (%d, %d) · %s","The sacred place at (%d, %d) fades · %s"
 chron_place_faded_cursed,"Svanisce il luogo maledetto in (%d, %d) · %s","The cursed place at (%d, %d) fades · %s"
+chron_relation_best_friend,%s e %s sono diventati migliori amici · %s,%s and %s became best friends · %s
+chron_relation_enemy_m,%s considera %s un nemico · %s,%s considers %s an enemy · %s
+chron_relation_enemy_f,%s considera %s una nemica · %s,%s considers %s an enemy · %s
+chron_relation_why_family,sono parenti,they are family
+chron_relation_why_after,dopo %d incontri,after %d meetings
+chron_relation_why_similar,caratteri simili,similar characters
+chron_relation_why_different,caratteri diversi,different characters
 chronicle_title,Cronaca,Chronicle
 chronicle_empty,La cronaca è ancora vuota,The chronicle is still empty
 book_title,Libro degli interventi,Book of interventions
@@ -102,6 +109,11 @@ card_belief,Cosa pensa di te,What they think of you
 card_faith,Fede,Faith
 card_fear,Paura,Fear
 card_no_memory,Non ha mai visto un tuo intervento,Never saw one of your interventions
+card_traits,Carattere,Character
+card_no_traits,Nessun tratto,No traits
+card_relations,Rapporti,Relations
+card_no_relations,Nessun rapporto oltre la famiglia,No relations beyond family
+card_relation_one_sided,(non ricambiato),(one-sided)
 memory_seen_gift,"Ha visto: guarigione di %s, anno %d","Saw: healing of %s, year %d"
 memory_heard_gift,"Ha sentito dire: guarigione di %s, anno %d","Heard: healing of %s, year %d"
 memory_seen_punishment,"Ha visto: punizione di %s, anno %d","Saw: punishment of %s, year %d"
@@ -149,3 +161,64 @@ toast_heal,Hai guarito %s: salute %d %% → %d %%,You healed %s: health %d %% �
 toast_harm,Hai ferito %s: salute %d %% → %d %%,You wounded %s: health %d %% → %d %%
 toast_kill,Hai eliminato %s,You ended the life of %s
 toast_heal_unneeded,"%s stava già bene: fame, sonno e compagnia ripristinati","%s was already well: hunger, sleep and company restored"
+relation_acquaintance_m,Conoscente,Acquaintance
+relation_acquaintance_f,Conoscente,Acquaintance
+relation_friend_m,Amico,Friend
+relation_friend_f,Amica,Friend
+relation_good_friend_m,Buon amico,Good friend
+relation_good_friend_f,Buona amica,Good friend
+relation_best_friend_m,Migliore amico,Best friend
+relation_best_friend_f,Migliore amica,Best friend
+relation_dislike_m,Antipatia,Dislike
+relation_dislike_f,Antipatia,Dislike
+relation_rival_m,Rivale,Rival
+relation_rival_f,Rivale,Rival
+relation_enemy_m,Nemico,Enemy
+relation_enemy_f,Nemica,Enemy
+trait_skeptical,Scettico,Skeptical
+trait_skeptical_f,Scettica,Skeptical
+trait_gullible,Credulone,Gullible
+trait_gullible_f,Credulona,Gullible
+trait_loyal,Leale,Loyal
+trait_traitorous,Traditore,Traitorous
+trait_traitorous_f,Traditrice,Traitorous
+trait_introverted,Introverso,Introverted
+trait_introverted_f,Introversa,Introverted
+trait_extroverted,Estroverso,Extroverted
+trait_extroverted_f,Estroversa,Extroverted
+trait_compassionate,Compassionevole,Compassionate
+trait_callous,Insensibile,Callous
+trait_adventurous,Avventuroso,Adventurous
+trait_adventurous_f,Avventurosa,Adventurous
+trait_cautious,Prudente,Cautious
+trait_charismatic,Carismatico,Charismatic
+trait_charismatic_f,Carismatica,Charismatic
+trait_awkward,Impacciato,Awkward
+trait_awkward_f,Impacciata,Awkward
+trait_ambitious,Ambizioso,Ambitious
+trait_ambitious_f,Ambiziosa,Ambitious
+trait_lazy,Pigro,Lazy
+trait_lazy_f,Pigra,Lazy
+trait_hot_headed,Irascibile,Hot-headed
+trait_calm,Calmo,Calm
+trait_calm_f,Calma,Calm
+trait_optimistic,Ottimista,Optimistic
+trait_pessimistic,Pessimista,Pessimistic
+trait_energetic,Energico,Energetic
+trait_energetic_f,Energica,Energetic
+trait_lethargic,Letargico,Lethargic
+trait_lethargic_f,Letargica,Lethargic
+trait_genius,Genio,Genius
+trait_simpleminded,Semplice di mente,Simple-minded
+trait_intelligent,Intelligente,Intelligent
+trait_charitable,Caritatevole,Charitable
+trait_selfish,Egoista,Selfish
+trait_confident,Sicuro di sé,Confident
+trait_confident_f,Sicura di sé,Confident
+trait_insecure,Insicuro,Insecure
+trait_insecure_f,Insicura,Insecure
+trait_friendly,Amichevole,Friendly
+trait_flirtatious,Civettuolo,Flirtatious
+trait_flirtatious_f,Civettuola,Flirtatious
+trait_drinks_too_much,Beve troppo,Drinks too much
+trait_betraying,Pronto a tradire,Betraying

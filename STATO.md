@@ -44,6 +44,25 @@
   evita di gironzolare e di cercare cibo nei maledetti. Foto `--miracles=gift:3 --days=10`. **219/219 test** (2 giri).
 
 ## PROSSIMA SESSIONE
+- **SCALETTA APPROVATA (Carmelo 12/12, notte):** 1) finire S2 (furto, testimoni, capo) → 2) animali vivi (caccia,
+  pesca, allevamento, cura; base dei mostri) → 3) ambienti nuovi (deserti, giungle, montagne) → 4) miniere e grotte →
+  5) tecnologie che sbloccano edifici, armi, mezzi (tradurre Unciv, MPL-2.0) → 6) combattimenti → 7) altri villaggi,
+  diplomazia, guerre, barche e pirati (S3) → 8) mostri e zombie. Re / un solo personaggio / pirata = modi di giocare
+  che si aprono man mano (`apply_command`). Futuristico molto dopo. Consiglio di Opus: versione giocabile piccola dopo
+  il punto 2. Visione di Carmelo: «un mondo dove puoi fare tutto quello che vuoi».
+  **Dopo la versione giocabile (Carmelo 12/12):** missioni e obiettivi generati a caso nel mondo, eventi di stagione
+  (Natale, Halloween…) legati al calendario (stagioni e anni esistono già in `world_clock.gd`). Fonte da cercare prima.
+  Regola di Carmelo: «in piccolo, prima far funzionare qualcosa».
+  **Clima e disastri (già decisi: idea 8 di `IDEE_MECCANICHE.md`, `ANALISI_FASE_1.md` incendi/siccità, poteri
+  pioggia/siccità):** nel codice non ci sono ancora; vanno **dopo gli animali (punto 2b)**, prima degli ambienti nuovi.
+  Attacchi di mostri al punto 8. Carmelo: «devono accadere cose incredibili, altrimenti diventa ripetitivo».
+- **Regole extra di Veloren da provare (Carmelo 12/12):** omicidio ricordato 15 giorni (−0,75), rancore che torna
+  verso zero (`DECAY_TIME_FACTOR` 2500), reazione ai nemici entro 24, guardie in piazza (0,7). Si mettono come
+  interruttori nei dati, spenti o accesi per provarle. Fonte già letta: Veloren rtsim (GPL-3.0+), file in
+  `compiti/compito_S2a_furto_e_testimoni.md`.
+- **Fonti verificate 12/12:** Talk of the Town pubblico NON ha il sistema di conoscenza/pettegolezzo (solo
+  nell'articolo); Neighborly non ha furti; nessun codice aperto trovato per «decidere di rubare» e per il capo che
+  punisce: per ora il furto parte solo con un comando (`life_steal`).
 - **RIPARTIRE DA QUI (12/12 notte):** su main e GitHub: S1a carattere (aa1fcc6), S1b rapporti (822de82), 7d fluido,
   7e lavori visibili (unito in main da Opus). **306/306 test dopo l'unione.**
 - **Prossimi passi:** S1c `compiti/compito_S1c_vedere_i_rapporti.md` (scheda: carattere + rapporti, cronaca; nomi

@@ -2,7 +2,9 @@
 class_name PersonCard
 extends UIPanel
 ## Scheda di una persona: nome, età, sesso, salute e bisogni come barre, cosa
-## sta facendo, i primi poteri divini (Guarisci, Ferisci, Elimina), casa,
+## sta facendo, i primi poteri divini (Guarisci, Ferisci, Elimina), cosa pensa di
+## te (fede, paura e ricordi), il suo carattere (i tratti), i suoi rapporti con
+## gli altri (chi sono i suoi amici e i suoi nemici e cosa pensano di lui), casa,
 ## famiglia (con un pulsante per ogni parente che apre la sua scheda) e
 ## biografia in parole. Anche per i morti la scheda resta leggibile: la storia
 ## non si cancella, i poteri invece si spengono.
@@ -19,9 +21,11 @@ extends UIPanel
 ## sono la ragione per cui la scheda si apre, quindi devono restare visibili
 ## senza scorrere anche quando la biografia è lunga.
 ##
-## Legge soltanto `LifeSystem` (person_info) e l'`EventLog` del mondo; scrive nel
-## mondo solo i comandi dei poteri, con `world.commands.push(...)`, cioè dalla
-## porta che il progetto prevede per l'interfaccia.
+## Legge soltanto la simulazione: `LifeSystem` (person_info), l'`EventLog` del
+## mondo, i blocchi «credenze», «persona» e «social» (in sola lettura, tramite
+## `UIText`); scrive nel mondo solo i comandi dei poteri, con
+## `world.commands.push(...)`, cioè dalla porta che il progetto prevede per
+## l'interfaccia.
 
 signal closed
 signal follow_requested(person: int)
@@ -59,6 +63,14 @@ const BELIEF_BAR_KEYS: PackedStringArray = ["card_faith", "card_fear"]
 const BELIEF_BAR_COLORS: Array[Color] = [FAITH_COLOR, FEAR_COLOR]
 ## Colonna dei pallini della forza, alla destra di ogni ricordo.
 const DOTS_COLUMN: float = 62.0
+## Simbolo e colori del pallino di un rapporto: verde per un'amicizia, grigio
+## per una conoscenza, rosso per chi non lo sopporta.
+const RELATION_DOT: String = "●"
+const RELATION_GOOD_COLOR: Color = Color(0.40, 0.85, 0.45)
+const RELATION_NEUTRAL_COLOR: Color = Color(0.68, 0.72, 0.78)
+const RELATION_BAD_COLOR: Color = Color(0.92, 0.38, 0.38)
+## Colonna del pallino, alla sinistra di ogni riga dei rapporti.
+const DOT_COLUMN: float = 16.0
 ## Valore di `_structure_person` quando non c'è nessuna struttura costruita.
 const NOT_BUILT: int = -2
 
@@ -103,6 +115,20 @@ var _belief_rows: Array[Dictionary] = []
 ## Una riga per ricordo: testo a sinistra (va a capo) e pallini a destra.
 var _memory_rows: Array[Dictionary] = []
 var _no_memory_label: Label = null
+## Sezione «carattere», sotto le credenze: i tratti di carattere tradotti in una
+## riga che va a capo sugli schermi piccoli, più la frase del vuoto.
+var _traits_section: VBoxContainer = null
+var _traits_label: Label = null
+var _no_traits_label: Label = null
+## Sezione «rapporti»: fino a `UIText.RELATION_LIMIT` righe, ognuna col pallino
+## del sentimento e un pulsante grande da dito che apre la scheda dell'altro. Le
+## righe ci sono sempre (nascoste quando non servono), così un aggiornamento non
+## ricostruisce niente.
+var _relations_section: VBoxContainer = null
+var _relation_rows: Array[Dictionary] = []
+## Chi mostra adesso ogni riga dei rapporti: serve al tocco (riga -> persona).
+var _relation_ids: PackedInt32Array = PackedInt32Array()
+var _no_relation_label: Label = null
 var _house_label: Label = null
 var _family_section: VBoxContainer = null
 var _bio_title: Label = null
@@ -189,7 +215,9 @@ func refresh(force: bool = false) -> void:
 	var faith: float = 0.0 if belief == null else belief.faith_of(person_id)
 	var fear: float = 0.0 if belief == null else belief.fear_of(person_id)
 	var memories: Array[Dictionary] = UIText.memory_entries(world, life, person_id, belief)
-	var signature: String = _signature_of(info, faith, fear, memories)
+	var traits: PackedStringArray = UIText.trait_labels(world, person_id)
+	var relations: Array[Dictionary] = UIText.relation_rows(world, life, person_id)
+	var signature: String = _signature_of(info, faith, fear, memories, traits, relations)
 	if not force and signature == _last_signature:
 		return
 	_last_signature = signature
@@ -223,12 +251,20 @@ func refresh(force: bool = false) -> void:
 		"memory_dots": _memory_dots(memories),
 		"memory_keys": _keys(memories),
 		"no_memory": str(tr("card_no_memory")) if memories.is_empty() else "",
+		"traits": traits,
+		"no_traits": str(tr("card_no_traits")) if traits.is_empty() else "",
+		"relations": relations.duplicate(true),
+		"relation_keys": _keys(relations),
+		"relation_texts": _texts(relations),
+		"no_relations": str(tr("card_no_relations")) if relations.is_empty() else "",
 		"powers": alive,
 		"pending_kill": _pending_kill,
 		"following": following,
 		"title": _title.text,
 	}
 	_update_values(info, female, alive, entries, faith, fear, memories)
+	_update_traits(traits)
+	_update_relations(relations)
 
 ## Fotografia di quello che la scheda mostra: serve ai test e a chi vuole
 ## leggere senza guardare.
@@ -309,6 +345,13 @@ func _reset_empty() -> void:
 	_memory_rows.clear()
 	_belief_section = null
 	_no_memory_label = null
+	_relation_rows.clear()
+	_relation_ids = PackedInt32Array()
+	_relations_section = null
+	_no_relation_label = null
+	_traits_section = null
+	_traits_label = null
+	_no_traits_label = null
 	_last = {}
 	_last_signature = ""
 
@@ -331,6 +374,8 @@ func _build_structure() -> void:
 	_body.add_child(_action_label)
 	_build_powers()
 	_build_belief()
+	_build_traits()
+	_build_relations()
 	_house_label = make_label("")
 	_body.add_child(_house_label)
 	_family_section = make_box(false)
@@ -427,6 +472,54 @@ func _build_belief() -> void:
 	_belief_section.add_child(_no_memory_label)
 	_body.add_child(_belief_section)
 
+## Sezione «carattere», sotto le credenze: i tratti di carattere come etichette
+## tradotte («Compassionevole · Avventuroso · Calmo»), in una sola riga che va a
+## capo sugli schermi piccoli. Quando i tratti non ci sono si legge la frase del
+## vuoto, come per i ricordi.
+func _build_traits() -> void:
+	_traits_section = make_box(false)
+	_traits_section.add_child(make_label(tr("card_traits"), Role.SMALL, DIM_COLOR))
+	_traits_label = make_label("", Role.BODY)
+	_traits_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_traits_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_traits_section.add_child(_traits_label)
+	_no_traits_label = make_label(tr("card_no_traits"), Role.SMALL, DIM_COLOR)
+	_no_traits_label.visible = false
+	_traits_section.add_child(_no_traits_label)
+	_body.add_child(_traits_section)
+
+## Sezione «rapporti»: `UIText.RELATION_LIMIT` righe, ognuna con il pallino del
+## sentimento e un pulsante alto abbastanza per il dito che apre la scheda
+## dell'altro. Le righe sono sempre le stesse (nascoste quando non servono): un
+## aggiornamento cambia solo i testi e chi apre il tocco.
+func _build_relations() -> void:
+	_relations_section = make_box(false)
+	_relations_section.add_child(make_label(tr("card_relations"), Role.SMALL, DIM_COLOR))
+	_relation_rows.clear()
+	_relation_ids = PackedInt32Array()
+	for _index: int in range(UIText.RELATION_LIMIT):
+		var row: HBoxContainer = make_box(true)
+		var dot: Label = make_label(RELATION_DOT, Role.BODY, RELATION_NEUTRAL_COLOR)
+		dot.custom_minimum_size = Vector2(DOT_COLUMN * ui_scale, 0.0)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(dot)
+		var button: Button = make_button("")
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# Il testo va a capo invece di essere tagliato: la nota «(non ricambiato)»
+		# deve leggersi anche sugli schermi stretti.
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.add_theme_font_size_override("font_size", font_size(Role.SMALL))
+		button.pressed.connect(_on_relation_pressed.bind(_relation_rows.size()))
+		row.add_child(button)
+		row.visible = false
+		_relations_section.add_child(row)
+		_relation_ids.append(-1)
+		_relation_rows.append({"row": row, "dot": dot, "button": button})
+	_no_relation_label = make_label(tr("card_no_relations"), Role.SMALL, DIM_COLOR)
+	_relations_section.add_child(_no_relation_label)
+	_body.add_child(_relations_section)
+
 # --- valori ------------------------------------------------------------------
 
 ## Mette i valori del mondo dentro i pezzi che ci sono già.
@@ -495,6 +588,40 @@ func _update_belief(faith: float, fear: float, memories: Array[Dictionary]) -> v
 		(entry["text"] as Label).text = str(memory.get("text", ""))
 		(entry["dots"] as Label).text = str(memory.get("dots", ""))
 	_no_memory_label.visible = memories.is_empty()
+
+## I tratti di carattere nell'unica riga della sezione: «Compassionevole ·
+## Avventuroso · Calmo». Senza tratti si legge la frase del vuoto.
+func _update_traits(traits: PackedStringArray) -> void:
+	_traits_label.visible = not traits.is_empty()
+	_no_traits_label.visible = traits.is_empty()
+	_traits_label.text = " · ".join(traits)
+
+## Le righe dei rapporti: pallino del colore del sentimento, nome ed etichetta
+## dell'altro, nota se il rapporto non è ricambiato. Si aggiornano soltanto i
+## valori: le righe restano quelle costruite una volta sola.
+func _update_relations(relations: Array[Dictionary]) -> void:
+	_relation_ids.resize(_relation_rows.size())
+	for index: int in range(_relation_rows.size()):
+		var entry: Dictionary = _relation_rows[index]
+		var row: HBoxContainer = entry["row"] as HBoxContainer
+		row.visible = index < relations.size()
+		if not row.visible:
+			_relation_ids[index] = -1
+			continue
+		var relation: Dictionary = relations[index]
+		_relation_ids[index] = int(relation.get("person", -1))
+		(entry["dot"] as Label).add_theme_color_override("font_color",
+				relation_color(str(relation.get("tone", ""))))
+		(entry["button"] as Button).text = str(relation.get("text", ""))
+	_no_relation_label.visible = relations.is_empty()
+
+## Colore del pallino di un rapporto, dal tono che dà `UIText.relation_tone`.
+func relation_color(tone: String) -> Color:
+	if tone == UIText.TONE_GOOD:
+		return RELATION_GOOD_COLOR
+	if tone == UIText.TONE_BAD:
+		return RELATION_BAD_COLOR
+	return RELATION_NEUTRAL_COLOR
 
 ## Poteri e «Segui»: spenti per i morti, la domanda di conferma solo mentre
 ## aspetta una risposta.
@@ -633,15 +760,22 @@ func _memory_dots(memories: Array[Dictionary]) -> PackedStringArray:
 	return dots
 
 ## Impronta di quello che la scheda mostra: se non cambia, non si rimette
-## nemmeno un valore.
+## nemmeno un valore. Dentro ci sono anche i tratti e i rapporti, così un'amicizia
+## che nasce o un nemico che compare si vedono subito.
 func _signature_of(info: Dictionary, faith: float, fear: float,
-		memories: Array[Dictionary]) -> String:
+		memories: Array[Dictionary], traits: PackedStringArray,
+		relations: Array[Dictionary]) -> String:
 	var events: int = 0 if world == null else world.events.count()
 	var memory_signature: String = ""
 	for memory: Dictionary in memories:
 		memory_signature += "%d:%.2f," % [int(memory.get("event_id", 0)),
 				float(memory.get("strength", 0.0))]
-	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%d|%d|%s" % [
+	var relation_signature: String = ""
+	for relation: Dictionary in relations:
+		relation_signature += "%d:%d:%s:%d," % [int(relation.get("person", -1)),
+				int(relation.get("opinion", 0)), str(relation.get("label", "")),
+				1 if bool(relation.get("one_sided", false)) else 0]
+	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%d|%d|%s|%s|%s" % [
 		person_id,
 		events,
 		int(info.get("age_years", 0)),
@@ -657,6 +791,8 @@ func _signature_of(info: Dictionary, faith: float, fear: float,
 		UIText.percent(faith),
 		UIText.percent(fear),
 		memory_signature,
+		" · ".join(traits),
+		relation_signature,
 	]
 
 # --- comandi dei pulsanti ----------------------------------------------------
@@ -666,6 +802,15 @@ func _on_close_pressed() -> void:
 
 func _on_family_pressed(relative: int) -> void:
 	person_chosen.emit(relative)
+
+## Tocco su una riga dei rapporti: si apre la scheda di quella persona, con lo
+## stesso segnale dei parenti e dei nomi toccabili (la `HUD` la apre).
+func _on_relation_pressed(index: int) -> void:
+	if index < 0 or index >= _relation_ids.size():
+		return
+	var other: int = int(_relation_ids[index])
+	if other >= 0:
+		person_chosen.emit(other)
 
 func _on_meta_clicked(meta: Variant) -> void:
 	var text: String = str(meta)
