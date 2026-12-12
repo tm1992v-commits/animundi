@@ -72,6 +72,7 @@
   cartella temporanea di Claude): formule tradotte e verificate da Opus sul sorgente; problema trovato = con 42
   animali sparsi si estinguono in 4 mesi (effetto Allee) → si passa a branchi (`herd`/`herds`). Poi: disegno degli
   animali (A1b), caccia/pesca/allevamento (Widelands: hunter, fisher, fishbreeder, gamekeeper, reindeer_farm).
+- **Interfaccia in gioco: `INTERFACCIA.md`** (7 zone sul modello di Unciv/Widelands; dove va ogni funzione; M2).
 - **Menu e schermate: `MENU_DA_FARE.md`** (base Maaack Godot Game Template, MIT, + schermate da god game; M1 dopo A1).
 - **Registro delle fonti da tradurre: `FONTI_DA_TRADURRE.md`** (tutte le meccaniche trovate, con file e stato).
 - **S2c approvato (Carmelo 12/12):** le persone decidono da sole di rubare con la regola di Mesa «Epstein Civil
