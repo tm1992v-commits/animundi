@@ -977,8 +977,15 @@ func _make_button(text: String) -> Button:
 	button.custom_minimum_size = Vector2(BUTTON_MIN_WIDTH * ui_scale, BUTTON_MIN_HEIGHT * ui_scale)
 	button.add_theme_font_size_override("font_size", roundi(FONT_SIZE * ui_scale))
 	button.add_theme_color_override("font_color", TEXT_COLOR)
+	UIPanel.press_guard_of(self, tap_distance).watch(button)
 	_buttons.append(button)
 	return button
+
+## Quanto può muoversi il dito prima di contare come trascinamento: la stessa
+## regola dei pannelli (`UIPanel.tap_distance_for`), così un dito che scorre non
+## preme nemmeno i pulsanti della barra.
+func tap_distance() -> float:
+	return UIPanel.tap_distance_for(ui_scale)
 
 ## Pulsante quadrato (alto e largo uguali): «☰», «×», «▶»/«⏸».
 func _make_square_button(text: String) -> Button:

@@ -14,6 +14,10 @@ Progetto «a tempo perso» (deciso da Carmelo il 10/12/2026): non è una priorit
   due dita = zoom, tocco = selezionare, pulsanti grandi), senza tastiera. L'interfaccia si adatta da uno schermo
   Raspberry da 3,5" (480×320, quello delle prove di Carmelo) fino al monitor del PC. Si prova sempre almeno a
   480×320, 800×480, 1280×720, 1920×1080.
+- **Tocco contro scorrimento (Carmelo 12/12):** se il dito parte su un pulsante e si muove oltre la soglia
+  (come sulla mappa: `TAP_MAX_DISTANCE`, 12 px × scala), è uno scorrimento: al rilascio il pulsante NON scatta.
+  Vale per tutti i pulsanti dentro pannelli che scorrono; correzione generale (una volta sola), con una prova
+  «premi → trascina → rilascia = nessun clic».
 - **Caselle (Carmelo 11/12):** ogni struttura (casa, cantiere, magazzino, in futuro stalle, mulini…) occupa caselle
   **solide**: nessuno ci cammina sopra. Ha una **porta** (casella calpestabile accanto): obiettivi «casa», «lavoro»,
   «magazzino» puntano alla porta, e chi entra risulta «dentro» (non disegnato). Le **strade** collegano porte e piazza

@@ -8,6 +8,13 @@ extends SceneTree
 ## registro, la riga in fondo racconta cosa è successo e sulla figurina si
 ## accende l'effetto.
 ##
+## Da qui passa anche il **dito vero** (compito T1): `Input.parse_input_event`
+## manda un `InputEventScreenTouch`/`InputEventScreenDrag` come quello di un
+## telefono, Godot ne fabbrica il mouse emulato e lo consegna ai pulsanti. Serve
+## a provare che un dito fermo su un pulsante è ancora un clic, che un
+## trascinamento invece non fa scattare niente (né «Elimina», né una riga dei
+## rapporti) e che lo stesso trascinamento fa scorrere la scheda.
+##
 ## Perché non sta in `run_tests.gd`: i test di lì girano tutti dentro un solo
 ## fotogramma, mentre i pannelli hanno bisogno di qualche fotogramma per
 ## disporre i pulsanti (e il clic ha bisogno di un fotogramma fra pressione e
@@ -37,6 +44,24 @@ const RUN_FRAMES: int = 90
 ## Tolleranza sul confronto della salute: nel tick che esegue il comando la
 ## salute cala anche per la sua regola di ogni tick.
 const PERSON_EPSILON: float = 0.02
+## Quanto si trascina nelle prove del dito, in quanti passi (come un dito vero) e
+## quanto è piccolo un «movimento piccolo» che deve restare un clic.
+const DRAG_PIXELS: float = 40.0
+const DRAG_STEPS: int = 8
+const SMALL_MOVE: float = 5.0
+## Di quanto ci si può discostare fra lo scorrimento atteso e quello ottenuto.
+const SCROLL_TOLERANCE: int = 2
+## Fotogrammi di attesa dopo che il dito si è alzato: il pulsante decide lì.
+const TOUCH_SETTLE_FRAMES: int = 3
+## Punto a pochi pixel dal bordo alto del pulsante: è lì che il dito di chi
+## scorre si posa spesso, e con un trascinamento di `DRAG_PIXELS` il puntatore
+## resta **dentro** il pulsante (è il caso in cui Godot da solo fa scattare il
+## clic).
+const TOP_INSET: float = 3.0
+## Di quanti giorni si fa vivere il mondo per volta, e al massimo quanti, per
+## trovare una persona con un rapporto da mostrare in scheda.
+const RELATION_STEP_DAYS: int = 30
+const RELATION_MAX_DAYS: int = 150
 
 var _failures: int = 0
 var _checks: int = 0
@@ -170,6 +195,123 @@ func _is_pressed(control: Control) -> bool:
 	var button: Button = control as Button
 	return button != null and button.button_pressed
 
+## Un dito che si posa in `from`, si sposta di `movement` in `steps` passi e si
+## alza. Gli eventi sono quelli veri del telefono (`InputEventScreenTouch` e
+## `InputEventScreenDrag`); `Input.parse_input_event` fa nascere da sé il mouse
+## emulato che arriva ai pulsanti, come sul telefono vero. Restituisce quanti
+## `pressed` ha emesso il pulsante.
+func _touch_drag(control: Control, from: Vector2, movement: Vector2,
+		steps: int = DRAG_STEPS) -> int:
+	if not is_instance_valid(control):
+		return 0
+	var fired: Array[int] = [0]
+	var probe: Callable = func() -> void: fired[0] += 1
+	(control as BaseButton).pressed.connect(probe)
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.index = 0
+	touch.position = from
+	touch.pressed = true
+	Input.parse_input_event(touch)
+	await _frames(1)
+	for step: int in range(1, steps + 1):
+		var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+		drag.index = 0
+		drag.position = from + movement * (float(step) / float(steps))
+		drag.relative = movement / float(steps)
+		Input.parse_input_event(drag)
+		await _frames(1)
+	var up: InputEventScreenTouch = InputEventScreenTouch.new()
+	up.index = 0
+	up.position = from + movement
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _frames(TOUCH_SETTLE_FRAMES)
+	if is_instance_valid(control):
+		(control as BaseButton).pressed.disconnect(probe)
+	return fired[0]
+
+## Lo stesso gesto con il mouse (`Viewport.push_input`).
+func _mouse_drag(control: Control, from: Vector2, movement: Vector2,
+		steps: int = DRAG_STEPS) -> int:
+	if not is_instance_valid(control):
+		return 0
+	var fired: Array[int] = [0]
+	var probe: Callable = func() -> void: fired[0] += 1
+	(control as BaseButton).pressed.connect(probe)
+	var hover: InputEventMouseMotion = InputEventMouseMotion.new()
+	hover.position = from
+	hover.global_position = from
+	root.push_input(hover)
+	await _frames(1)
+	var press: InputEventMouseButton = InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = from
+	press.global_position = from
+	root.push_input(press)
+	await _frames(1)
+	for step: int in range(1, steps + 1):
+		var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		motion.position = from + movement * (float(step) / float(steps))
+		motion.global_position = motion.position
+		motion.relative = movement / float(steps)
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(motion)
+		await _frames(1)
+	var release: InputEventMouseButton = InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.position = from + movement
+	release.global_position = release.position
+	root.push_input(release)
+	await _frames(TOUCH_SETTLE_FRAMES)
+	if is_instance_valid(control):
+		(control as BaseButton).pressed.disconnect(probe)
+	return fired[0]
+
+## Il punto in cui il dito si posa: pochi pixel sotto il bordo alto del pulsante.
+func _top_point(control: Control) -> Vector2:
+	var rect: Rect2 = control.get_global_rect()
+	return Vector2(rect.get_center().x, rect.position.y + TOP_INSET)
+
+## Il primo pulsante di una riga dei rapporti che si vede tutto dentro l'area che
+## scorre, o null se non ce n'è.
+func _relation_button() -> Button:
+	var shown: Rect2 = _hud.card._scroll.get_global_rect()
+	for row: Dictionary in _hud.card._relation_rows:
+		var button: Button = row["button"] as Button
+		if button.is_visible_in_tree() and shown.encloses(button.get_global_rect()):
+			return button
+	return null
+
+## Apre la prima persona viva che ha almeno un rapporto e porta la sezione sotto
+## gli occhi; -1 se non c'è. Il passo sociale fa nascere i rapporti dopo qualche
+## settimana di mondo, quindi il mondo viene fatto vivere finché ce n'è uno (la
+## ricerca guarda i dati, senza aprire una scheda per volta).
+func _show_person_with_relations() -> int:
+	var days: int = 0
+	while days <= RELATION_MAX_DAYS:
+		var candidate: int = _person_with_relations()
+		if candidate >= 0:
+			_hud.show_person(candidate)
+			await _frames(3)
+			var section: VBoxContainer = _hud.card._relations_section
+			_hud.card._scroll.scroll_vertical = int(section.position.y)
+			await _frames(2)
+			if _relation_button() != null:
+				return candidate
+		_runner.world.run(RELATION_STEP_DAYS * WorldClock.TICKS_PER_DAY)
+		days += RELATION_STEP_DAYS
+		await _frames(1)
+	return -1
+
+## La prima persona viva che la scheda mostrerebbe con almeno un rapporto.
+func _person_with_relations() -> int:
+	for candidate: int in _runner.life.alive_ids():
+		if not UIText.relation_rows(_runner.world, _runner.life, candidate).is_empty():
+			return candidate
+	return -1
+
 ## Prima persona viva vicino alla piazza del villaggio.
 func _nearest_person() -> int:
 	var info: Dictionary = _runner.life.village_info()
@@ -200,6 +342,7 @@ func _go() -> void:
 	await _simple_button()
 	await _power_in_pause()
 	await _power_at_ten_times()
+	await _drag_on_buttons()
 	await _kill_with_two_clicks()
 	await _small_screen()
 	print("RISULTATO: %d controlli, %d falliti" % [_checks, _failures])
@@ -274,7 +417,122 @@ func _power_at_ten_times() -> void:
 	_runner.set_speed(SimulationRunner.SPEED_PAUSED)
 	await _frames(3)
 
-## 4) «Elimina» chiede conferma: il secondo clic VERO uccide.
+## 4) Un dito che scorre non clicca (compito T1): il tocco fermo su «Guarisci»
+## resta un clic, il trascinamento da «Elimina», da una riga dei rapporti o col
+## mouse annulla la pressione, e lo stesso trascinamento fa scorrere la scheda.
+func _drag_on_buttons() -> void:
+	var id: int = _hud.open_person_id()
+	_check(id >= 0, "la scheda di una persona è aperta per le prove del dito")
+	if id < 0:
+		return
+	var card: PersonCard = _hud.card
+	var events: int = _runner.world.events.last_id()
+	var guarisci: Button = _find_button(card, tr("power_heal"))
+	_check(guarisci != null, "il pulsante «Guarisci» è nella scheda")
+	if guarisci == null:
+		return
+	var fired: int = await _touch_drag(guarisci, guarisci.get_global_rect().get_center(),
+			Vector2.ZERO, 1)
+	_check(fired == 1, "il tocco fermo su «Guarisci» fa scattare il pulsante")
+	_check(_has_event(LifeSystem.EVENT_DIVINE_HEAL, events), "e il comando del potere parte")
+	await _frames(FRAMES_BETWEEN)
+
+	# «Elimina»: il dito si posa sulla parte alta del pulsante, scorre di 40 px in
+	# basso e si alza. Il puntatore resta dentro il pulsante: è il caso in cui
+	# Godot da solo fa partire comunque il comando.
+	var scroll: ScrollContainer = card._scroll
+	scroll.scroll_vertical = 200
+	await _frames(2)
+	var scroll_before: int = scroll.scroll_vertical
+	_check(scroll_before >= 100, "la scheda è scesa di %d px, così può ancora scorrere"
+			% scroll_before)
+	var elimina: Button = _find_button(card, tr("power_kill"))
+	_check(elimina != null, "il pulsante «Elimina» è nella scheda")
+	if elimina == null:
+		return
+	var from: Vector2 = _top_point(elimina)
+	_check(elimina.get_global_rect().has_point(from),
+			"il dito si posa su «Elimina» in %s" % str(from))
+	var kills: int = _runner.world.events.last_id()
+	fired = await _touch_drag(elimina, from, Vector2(0.0, DRAG_PIXELS))
+	_check(fired == 0, "trascinando da «Elimina» il pulsante non scatta")
+	_check(not card.is_waiting_for_kill_confirmation(),
+			"e la scheda non chiede la conferma di eliminare")
+	_check(not _has_event(LifeSystem.EVENT_DIVINE_KILL, kills), "e nessuna eliminazione parte")
+	var scroll_after: int = scroll.scroll_vertical
+	_check(absi(scroll_before - scroll_after - int(DRAG_PIXELS)) <= SCROLL_TOLERANCE,
+			"lo stesso trascinamento fa scorrere la scheda: %d → %d (atteso %d)"
+					% [scroll_before, scroll_after, scroll_before - int(DRAG_PIXELS)])
+	await _frames(FRAMES_BETWEEN)
+
+	# Un movimento piccolo (5 px) è ancora un clic.
+	_hud.show_person(id)
+	await _frames(3)
+	card = _hud.card
+	card._scroll.scroll_vertical = 0
+	await _frames(2)
+	guarisci = _find_button(card, tr("power_heal"))
+	_check(guarisci != null, "«Guarisci» è ancora nella scheda")
+	if guarisci != null:
+		events = _runner.world.events.last_id()
+		fired = await _touch_drag(guarisci, guarisci.get_global_rect().get_center(),
+				Vector2(0.0, SMALL_MOVE), 1)
+		_check(fired == 1, "5 px di movimento sono ancora un clic")
+		_check(_has_event(LifeSystem.EVENT_DIVINE_HEAL, events), "e il comando parte lo stesso")
+	await _frames(FRAMES_BETWEEN)
+
+	# La stessa cosa col mouse.
+	scroll.scroll_vertical = 200
+	await _frames(2)
+	scroll_before = scroll.scroll_vertical
+	elimina = _find_button(card, tr("power_kill"))
+	_check(elimina != null, "«Elimina» è ancora nella scheda")
+	if elimina != null:
+		kills = _runner.world.events.last_id()
+		fired = await _mouse_drag(elimina, _top_point(elimina), Vector2(0.0, DRAG_PIXELS))
+		_check(fired == 0, "col mouse, trascinando da «Elimina» il pulsante non scatta")
+		_check(not card.is_waiting_for_kill_confirmation(),
+				"e nemmeno col mouse la scheda chiede la conferma")
+		_check(not _has_event(LifeSystem.EVENT_DIVINE_KILL, kills),
+				"e nessuna eliminazione parte col mouse")
+		scroll_after = scroll.scroll_vertical
+		_check(absi(scroll_before - scroll_after - int(DRAG_PIXELS)) <= SCROLL_TOLERANCE,
+				"e col mouse la scheda scorre: %d → %d (atteso %d)"
+						% [scroll_before, scroll_after, scroll_before - int(DRAG_PIXELS)])
+	await _frames(FRAMES_BETWEEN)
+
+	# Una riga dei rapporti: trascinare non deve cambiare la persona della scheda.
+	var with_relations: int = await _show_person_with_relations()
+	_check(with_relations >= 0, "c'è una persona con un rapporto da mostrare")
+	var relation: Button = _relation_button()
+	if with_relations >= 0 and relation != null:
+		fired = await _touch_drag(relation, _top_point(relation), Vector2(0.0, DRAG_PIXELS))
+		_check(fired == 0, "trascinando da una riga dei rapporti il pulsante non scatta")
+		_check(_hud.open_person_id() == with_relations,
+				"e la scheda resta sulla stessa persona (%d)" % with_relations)
+		if relation != null:
+			# Il tocco fermo sulla stessa riga, invece, apre davvero quella persona.
+			var other: int = -1
+			for index: int in range(_hud.card._relation_rows.size()):
+				if (_hud.card._relation_rows[index]["button"] as Button) == relation:
+					other = int(_hud.card._relation_ids[index])
+			fired = await _touch_drag(relation, relation.get_global_rect().get_center(),
+					Vector2.ZERO, 1)
+			_check(fired == 1, "il tocco fermo su una riga dei rapporti la fa scattare")
+			_check(other >= 0 and _hud.open_person_id() == other,
+					"e apre la scheda dell'altro (%d → %d)" % [with_relations, other])
+	await _frames(FRAMES_BETWEEN)
+
+	# La scheda torna su una persona viva, per i clic veri che vengono dopo.
+	var back: int = _nearest_person()
+	_check(back >= 0, "dopo il giro del mondo c'è ancora una persona viva")
+	if back >= 0:
+		_hud.show_person(back)
+		await _frames(3)
+	_hud.card._scroll.scroll_vertical = 0
+	await _frames(3)
+
+## 5) «Elimina» chiede conferma: il secondo clic VERO uccide.
 func _kill_with_two_clicks() -> void:
 	var id: int = _hud.open_person_id()
 	var events: int = _runner.world.events.last_id()
@@ -319,7 +577,7 @@ func _check_powers_inside_card() -> void:
 	_check(inside, "i poteri stanno dentro la scheda a %s: scheda %s · %s"
 			% [str(root.size), str(card_rect), " · ".join(shown)])
 
-## 5) La stessa cosa su uno schermo da telefono (480×320): i poteri devono
+## 6) La stessa cosa su uno schermo da telefono (480×320): i poteri devono
 ## restare cliccabili anche lì.
 func _small_screen() -> void:
 	root.size = SMALL_WINDOW_SIZE
