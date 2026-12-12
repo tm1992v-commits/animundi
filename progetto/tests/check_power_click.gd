@@ -229,6 +229,7 @@ func _power_in_pause() -> void:
 	_check(_hud.is_person_open(), "la scheda della persona è aperta")
 	var ferisci: Button = _find_button(_hud.card, tr("power_harm"))
 	_check(ferisci != null, "il pulsante «Ferisci» è nella scheda")
+	_check_powers_inside_card()
 	if ferisci == null:
 		return
 	var before: float = _health(id)
@@ -299,6 +300,25 @@ func _kill_with_two_clicks() -> void:
 			"la figurina eliminata sfuma (effetto acceso)")
 	_check(_hud.is_toast_visible(), "la riga dice chi è stato eliminato")
 
+## Vero se tutti i pulsanti della fila dei poteri stanno **dentro** la scheda:
+## a 480×320 una fila troppo larga uscirebbe dal pannello (e chi gioca non
+## vedrebbe il quarto potere).
+func _check_powers_inside_card() -> void:
+	var card_rect: Rect2 = _hud.card.get_global_rect()
+	var row: HBoxContainer = _hud.card._powers_row
+	var inside: bool = true
+	var shown: PackedStringArray = PackedStringArray()
+	for child: Node in row.get_children():
+		var button: Button = child as Button
+		if button == null:
+			continue
+		var rect: Rect2 = button.get_global_rect()
+		shown.append("«%s» %s" % [button.text, str(rect)])
+		if not card_rect.encloses(rect):
+			inside = false
+	_check(inside, "i poteri stanno dentro la scheda a %s: scheda %s · %s"
+			% [str(root.size), str(card_rect), " · ".join(shown)])
+
 ## 5) La stessa cosa su uno schermo da telefono (480×320): i poteri devono
 ## restare cliccabili anche lì.
 func _small_screen() -> void:
@@ -310,6 +330,11 @@ func _small_screen() -> void:
 		return
 	_hud.show_person(id)
 	await _frames(5)
+	# «Fai rubare» è il quarto potere: deve stare dentro la scheda, senza
+	# scorrere, come gli altri tre (il tocco lo deve trovare dove si vede).
+	var ruba: Button = _find_button(_hud.card, tr("power_steal"))
+	_check(ruba != null, "a 480×320 «Fai rubare» è nella scheda")
+	_check_powers_inside_card()
 	var ferisci: Button = _find_button(_hud.card, tr("power_harm"))
 	_check(ferisci != null, "a 480×320 «Ferisci» è nella scheda")
 	if ferisci == null:

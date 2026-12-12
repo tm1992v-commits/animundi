@@ -70,6 +70,13 @@ chron_relation_why_family,sono parenti,they are family
 chron_relation_why_after,dopo %d incontri,after %d meetings
 chron_relation_why_similar,caratteri simili,similar characters
 chron_relation_why_different,caratteri diversi,different characters
+chron_relation_why_theft,dopo averlo visto rubare %d volte,after seeing them steal %d times
+chron_relation_why_theft_one,dopo averlo visto rubare una volta,after seeing them steal once
+chron_theft,%s ha rubato %d di cibo a %s · %s,%s stole %d food from %s · %s
+chron_theft_one_m,l'ha visto una persona,one person saw it
+chron_theft_one_f,l'ha vista una persona,one person saw it
+chron_theft_many_m,l'hanno visto in %d,%d people saw it
+chron_theft_many_f,l'hanno vista in %d,%d people saw it
 chronicle_title,Cronaca,Chronicle
 chronicle_empty,La cronaca è ancora vuota,The chronicle is still empty
 book_title,Libro degli interventi,Book of interventions
@@ -77,6 +84,8 @@ book_empty,Nessun intervento divino per ora,No divine interventions yet
 book_heal_head,Guarisci %s · %s,Heal %s · %s
 book_harm_head,Ferisci %s · %s,Harm %s · %s
 book_kill_head,Elimina %s · %s,Kill %s · %s
+book_steal_head,Hai fatto rubare %s a %s · %s,You had %s steal from %s · %s
+book_steal_amount,Cibo rubato: %d,Food stolen: %d
 book_health_change,Salute %d%% → %d%%,Health %d%% → %d%%
 book_health_death,Salute %d%% → morte,Health %d%% → death
 book_death_consequence,Conseguenza: morte di %s,Consequence: death of %s
@@ -124,6 +133,8 @@ card_follow_stop,Non seguire,Stop following
 card_close,Chiudi,Close
 power_heal,Guarisci,Heal
 power_harm,Ferisci,Harm
+power_steal,Fai rubare,Make steal
+power_steal_none,Nessuno vicino con del cibo,Nobody near with food
 power_kill,Elimina,Kill
 power_kill_question,Eliminare %s?,Kill %s?
 power_kill_yes,Sì elimina,Yes kill
@@ -160,6 +171,7 @@ hud_cell_place_cursed,"Luogo maledetto, nato nell'anno %d: qui si ricordano %d p
 toast_heal,Hai guarito %s: salute %d %% → %d %%,You healed %s: health %d %% → %d %%
 toast_harm,Hai ferito %s: salute %d %% → %d %%,You wounded %s: health %d %% → %d %%
 toast_kill,Hai eliminato %s,You ended the life of %s
+toast_steal,Hai fatto rubare %s a %s: %d di cibo,You had %s steal from %s: %d food
 toast_heal_unneeded,"%s stava già bene: fame, sonno e compagnia ripristinati","%s was already well: hunger, sleep and company restored"
 relation_acquaintance_m,Conoscente,Acquaintance
 relation_acquaintance_f,Conoscente,Acquaintance

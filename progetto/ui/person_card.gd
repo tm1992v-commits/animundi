@@ -2,12 +2,12 @@
 class_name PersonCard
 extends UIPanel
 ## Scheda di una persona: nome, età, sesso, salute e bisogni come barre, cosa
-## sta facendo, i primi poteri divini (Guarisci, Ferisci, Elimina), cosa pensa di
-## te (fede, paura e ricordi), il suo carattere (i tratti), i suoi rapporti con
-## gli altri (chi sono i suoi amici e i suoi nemici e cosa pensano di lui), casa,
-## famiglia (con un pulsante per ogni parente che apre la sua scheda) e
-## biografia in parole. Anche per i morti la scheda resta leggibile: la storia
-## non si cancella, i poteri invece si spengono.
+## sta facendo, i primi poteri divini (Guarisci, Ferisci, Fai rubare, Elimina),
+## cosa pensa di te (fede, paura e ricordi), il suo carattere (i tratti), i suoi
+## rapporti con gli altri (chi sono i suoi amici e i suoi nemici e cosa pensano
+## di lui), casa, famiglia (con un pulsante per ogni parente che apre la sua
+## scheda) e biografia in parole. Anche per i morti la scheda resta leggibile:
+## la storia non si cancella, i poteri invece si spengono.
 ##
 ## I pezzi (etichette, barre, pulsanti) si costruiscono **una volta sola**,
 ## quando cambia la persona, la lingua o la misura dell'interfaccia; a ogni
@@ -39,6 +39,13 @@ signal power_used(kind: String)
 const POWER_HEAL: String = "heal"
 const POWER_HARM: String = "harm"
 const POWER_KILL: String = "kill"
+## Il furto chiesto dal dio (`LifeSystem.COMMAND_STEAL`): non tocca la persona
+## aperta, ma chi le sta accanto con del cibo. Ha la sua regola in più (spento
+## quando non c'è nessuno da derubare) e sta nella stessa fila degli altri.
+const POWER_STEAL: String = "steal"
+## Quante caselle di distanza (anche in diagonale) bastano perché il furto si
+## possa chiedere: è la stessa distanza che accetta la simulazione.
+const STEAL_DISTANCE: int = 1
 ## Quanta salute toglie «Ferisci» (0-1): una ferita grave ma non sempre mortale.
 const HARM_AMOUNT: float = 0.35
 ## Larghezza delle colonne di nomi e percentuali nelle barre.
@@ -103,6 +110,13 @@ var _powers_section: VBoxContainer = null
 ## conferma di «Elimina», cosi la domanda e i suoi pulsanti restano dove si
 ## vedono (senza dover scorrere) e non si possono lanciare altri poteri.
 var _powers_row: HBoxContainer = null
+## «Fai rubare» e la riga piccola che spiega perché è spento.
+var _steal_button: Button = null
+var _steal_note: Label = null
+## Chi sarebbe derubato adesso da «Fai rubare» (-1 se nessuno): lo calcola
+## `refresh` una volta sola, poi lo leggono l'impronta, la fotografia e il
+## pulsante.
+var _steal_target: int = -1
 var _follow_row: HBoxContainer = null
 var _follow_button: Button = null
 var _kill_question: Label = null
@@ -211,6 +225,7 @@ func refresh(force: bool = false) -> void:
 		return
 	if _needs_structure():
 		_build_structure()
+	_steal_target = steal_victim()
 	var belief: BeliefSystem = UIText.belief_of(world)
 	var faith: float = 0.0 if belief == null else belief.faith_of(person_id)
 	var fear: float = 0.0 if belief == null else belief.fear_of(person_id)
@@ -258,6 +273,7 @@ func refresh(force: bool = false) -> void:
 		"relation_texts": _texts(relations),
 		"no_relations": str(tr("card_no_relations")) if relations.is_empty() else "",
 		"powers": alive,
+		"steal_victim": _steal_target,
 		"pending_kill": _pending_kill,
 		"following": following,
 		"title": _title.text,
@@ -277,8 +293,10 @@ func is_waiting_for_kill_confirmation() -> bool:
 
 # --- poteri ------------------------------------------------------------------
 
-## Manda il comando del potere `kind` («heal», «harm», «kill»). «Elimina» non
-## parte mai da qui: prima serve `request_kill` + `confirm_kill`.
+## Manda il comando del potere `kind` («heal», «harm», «steal»). «Elimina» non
+## parte mai da qui: prima serve `request_kill` + `confirm_kill`. Il furto
+## sceglie la vittima con `steal_victim` (la più vicina con del cibo, a parità
+## di distanza l'id più basso) e non parte se non c'è nessuno da derubare.
 func use_power(kind: String) -> bool:
 	if kind == POWER_KILL or world == null or life == null or person_id < 0:
 		return false
@@ -294,7 +312,43 @@ func use_power(kind: String) -> bool:
 				{"id": person_id, "amount": HARM_AMOUNT}, world.clock.tick)
 		power_used.emit(POWER_HARM)
 		return true
+	if kind == POWER_STEAL:
+		var victim: int = steal_victim()
+		if victim < 0:
+			return false
+		world.commands.push(LifeSystem.COMMAND_STEAL,
+				{"thief": person_id, "victim": victim}, world.clock.tick)
+		power_used.emit(POWER_STEAL)
+		return true
 	return false
+
+## Chi sarebbe derubato adesso da «Fai rubare»: fra le persone vive a
+## `STEAL_DISTANCE` caselle (anche in diagonale) che portano cibo, quella con
+## l'id più basso; -1 se non c'è nessuno o se la persona aperta non è viva (un
+## morto non ruba).
+func steal_victim() -> int:
+	if life == null or person_id < 0:
+		return -1
+	var info: Dictionary = life.person_info(person_id)
+	if info.is_empty() or not bool(info.get("alive", false)):
+		return -1
+	var x: int = int(info.get("x", 0))
+	var y: int = int(info.get("y", 0))
+	var best: int = -1
+	for other: int in life.alive_ids():
+		if other == person_id:
+			continue
+		var neighbour: Dictionary = life.person_info(other)
+		if neighbour.is_empty():
+			continue
+		if absi(int(neighbour.get("x", 0)) - x) > STEAL_DISTANCE \
+				or absi(int(neighbour.get("y", 0)) - y) > STEAL_DISTANCE:
+			continue
+		if int(neighbour.get("carried_food", 0)) <= 0:
+			continue
+		if best < 0 or other < best:
+			best = other
+	return best
 
 ## Chiede conferma per «Elimina» (la domanda compare nella scheda).
 func request_kill() -> bool:
@@ -345,6 +399,9 @@ func _reset_empty() -> void:
 	_memory_rows.clear()
 	_belief_section = null
 	_no_memory_label = null
+	_steal_button = null
+	_steal_note = null
+	_steal_target = -1
 	_relation_rows.clear()
 	_relation_ids = PackedInt32Array()
 	_relations_section = null
@@ -417,8 +474,14 @@ func _build_powers() -> void:
 	_powers_row = make_box(true)
 	_powers_row.add_child(_action_button("power_heal", _on_power_pressed.bind(POWER_HEAL)))
 	_powers_row.add_child(_action_button("power_harm", _on_power_pressed.bind(POWER_HARM)))
+	_steal_button = _action_button("power_steal", _on_power_pressed.bind(POWER_STEAL))
+	_powers_row.add_child(_steal_button)
 	_powers_row.add_child(_action_button("power_kill", _on_kill_pressed))
 	_powers_section.add_child(_powers_row)
+	_steal_note = make_label(tr("power_steal_none"), Role.SMALL, DIM_COLOR)
+	_steal_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_steal_note.visible = false
+	_powers_section.add_child(_steal_note)
 	_follow_row = make_box(true)
 	_follow_button = _action_button("card_follow", _on_follow_pressed)
 	_follow_row.add_child(_follow_button)
@@ -624,7 +687,8 @@ func relation_color(tone: String) -> Color:
 	return RELATION_NEUTRAL_COLOR
 
 ## Poteri e «Segui»: spenti per i morti, la domanda di conferma solo mentre
-## aspetta una risposta.
+## aspetta una risposta. «Fai rubare» si spegne quando non c'è nessuno lì
+## accanto con del cibo, e in quel caso la riga piccola lo dice.
 func _update_powers(info: Dictionary, alive: bool) -> void:
 	_powers_section.visible = alive
 	_follow_button.text = tr("card_follow_stop" if following else "card_follow")
@@ -632,6 +696,8 @@ func _update_powers(info: Dictionary, alive: bool) -> void:
 	_follow_row.visible = not _pending_kill
 	_kill_question.visible = _pending_kill
 	_kill_row.visible = _pending_kill
+	_steal_button.disabled = _steal_target < 0
+	_steal_note.visible = alive and not _pending_kill and _steal_target < 0
 	if _pending_kill:
 		_kill_question.text = tr("power_kill_question") % str(info.get("full_name", ""))
 
@@ -775,7 +841,7 @@ func _signature_of(info: Dictionary, faith: float, fear: float,
 		relation_signature += "%d:%d:%s:%d," % [int(relation.get("person", -1)),
 				int(relation.get("opinion", 0)), str(relation.get("label", "")),
 				1 if bool(relation.get("one_sided", false)) else 0]
-	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%d|%d|%s|%s|%s" % [
+	return "%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%d|%d|%s|%s|%s|%d" % [
 		person_id,
 		events,
 		int(info.get("age_years", 0)),
@@ -793,6 +859,7 @@ func _signature_of(info: Dictionary, faith: float, fear: float,
 		memory_signature,
 		" · ".join(traits),
 		relation_signature,
+		_steal_target,
 	]
 
 # --- comandi dei pulsanti ----------------------------------------------------

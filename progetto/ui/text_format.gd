@@ -32,11 +32,14 @@ const SEX_KEYS: PackedStringArray = ["sex_male", "sex_female"]
 ## di proposito: sarebbe un doppione della voce del potere. Di
 ## `relation_changed` (i cambi di etichetta fra due persone) entrano solo le
 ## etichette di `CHRONICLE_RELATION_LABELS`: gli altri cambi sono troppi e
-## riempirebbero la cronaca di «sono diventati conoscenti».
+## riempirebbero la cronaca di «sono diventati conoscenti». Dei furti entra il
+## `theft_witnessed` (il fatto con i suoi testimoni), non il `theft`: il comando
+## del dio ha la sua voce nel Libro degli interventi.
 const CHRONICLE_TYPES: PackedStringArray = [
 	"birth", "couple", "house_built", "death", "village_founded",
 	"divine_heal", "divine_harm", "divine_kill",
 	"miracle_forgotten", "place_born", "place_faded", "relation_changed",
+	SocialSystem.EVENT_THEFT_WITNESSED,
 ]
 ## Le sole etichette di `relation_changed` che si raccontano nella cronaca: una
 ## migliore amicizia e un nemico. Le altre (conoscente, amico, antipatia,
@@ -44,8 +47,11 @@ const CHRONICLE_TYPES: PackedStringArray = [
 const CHRONICLE_RELATION_LABELS: PackedStringArray = [
 	SocialSystem.LABEL_BEST_FRIEND, SocialSystem.LABEL_ENEMY,
 ]
-## Tipi di evento che finiscono nel Libro degli interventi.
-const BOOK_TYPES: PackedStringArray = ["divine_heal", "divine_harm", "divine_kill"]
+## Tipi di evento che finiscono nel Libro degli interventi: i poteri del dio,
+## guarigione, ferita, eliminazione e il furto che il dio ha chiesto.
+const BOOK_TYPES: PackedStringArray = [
+	"divine_heal", "divine_harm", "divine_kill", LifeSystem.EVENT_THEFT,
+]
 ## Quanti ricordi mostra la scheda di una persona, dal più forte.
 const MEMORY_LIMIT: int = 8
 ## Quanti rapporti mostra la scheda di una persona (la famiglia ha la sua
@@ -80,6 +86,8 @@ const RELATION_BAD_LABELS: PackedStringArray = [
 const CAUSE_PASSIVE_PREFIX: String = "passi "
 const CAUSE_COMPATIBILITY_PREFIX: String = "compatibility "
 const CAUSE_FAMILY: String = "family"
+## Prefisso della causa dei furti visti: «theft_seen xN -20» (N furti visti).
+const CAUSE_THEFT_PREFIX: String = "theft_seen x"
 ## Pallini dell'indicatore di forza di un ricordo («●●●○○»).
 const MEMORY_DOTS: int = 5
 const MEMORY_DOT_FULL: String = "●"
@@ -137,6 +145,7 @@ const ALL_KEYS: PackedStringArray = [
 	"chronicle_title", "chronicle_empty", "book_title", "book_empty",
 	"book_heal_head", "book_harm_head", "book_kill_head", "book_health_change",
 	"book_health_death", "book_death_consequence", "book_seen_by", "book_forgotten",
+	"book_steal_head", "book_steal_amount",
 	"book_later_title", "book_coming_soon",
 	"memory_seen_gift", "memory_heard_gift", "memory_seen_punishment",
 	"memory_heard_punishment",
@@ -158,6 +167,9 @@ const ALL_KEYS: PackedStringArray = [
 	"chron_relation_best_friend", "chron_relation_enemy_m", "chron_relation_enemy_f",
 	"chron_relation_why_family", "chron_relation_why_after",
 	"chron_relation_why_similar", "chron_relation_why_different",
+	"chron_relation_why_theft", "chron_relation_why_theft_one",
+	"chron_theft", "chron_theft_one_m", "chron_theft_one_f",
+	"chron_theft_many_m", "chron_theft_many_f",
 	"trait_skeptical", "trait_gullible", "trait_loyal", "trait_traitorous",
 	"trait_introverted", "trait_extroverted", "trait_compassionate", "trait_callous",
 	"trait_adventurous", "trait_cautious", "trait_charismatic", "trait_awkward",
@@ -168,7 +180,7 @@ const ALL_KEYS: PackedStringArray = [
 	"trait_flirtatious", "trait_drinks_too_much", "trait_betraying",
 	"trait_skeptical_f", "trait_gullible_f", "trait_traitorous_f", "trait_introverted_f", "trait_extroverted_f", "trait_adventurous_f", "trait_charismatic_f", "trait_awkward_f", "trait_ambitious_f", "trait_lazy_f", "trait_calm_f", "trait_energetic_f", "trait_lethargic_f", "trait_confident_f", "trait_insecure_f", "trait_flirtatious_f",
 	"power_heal", "power_harm", "power_kill", "power_kill_question", "power_kill_yes",
-	"power_cancel",
+	"power_cancel", "power_steal", "power_steal_none",
 	"hud_title_date", "hud_compact_date", "hud_stats", "hud_speed_line", "hud_fps",
 	"speed_paused", "speed_stopped", "hud_seed", "hud_new_world", "hud_chronicle",
 	"hud_book", "hud_island", "hud_language", "language_italian", "language_english",
@@ -177,7 +189,7 @@ const ALL_KEYS: PackedStringArray = [
 	"hud_mood_short_none",
 	"hud_outside", "hud_hover", "hud_cell", "hud_cell_detail",
 	"hud_cell_place_sacred", "hud_cell_place_cursed",
-	"toast_heal", "toast_harm", "toast_kill", "toast_heal_unneeded",
+	"toast_heal", "toast_harm", "toast_kill", "toast_heal_unneeded", "toast_steal",
 ]
 
 ## Testo tradotto di una chiave (stringa vuota se la chiave non c'è).
@@ -316,10 +328,10 @@ static func _mutual_pair_key(event: Dictionary) -> String:
 		return ""
 	return "%d|%d|%d" % [mini(first, second), maxi(first, second), int(event.get("tick", 0))]
 
-## Voci del Libro degli interventi (gli eventi `divine_*`, cioè i comandi
-## divini accettati), dalla più recente: cosa, quando, su chi, la conseguenza
-## diretta e cosa ne resta oggi (quanti l'hanno visto, quanti lo ricordano o in
-## che anno è stato dimenticato).
+## Voci del Libro degli interventi (i comandi divini accettati: gli eventi
+## `divine_*` e i furti chiesti dal dio, `theft`), dalla più recente: cosa,
+## quando, su chi, la conseguenza diretta e cosa ne resta oggi (quanti l'hanno
+## visto, quanti lo ricordano o in che anno è stato dimenticato).
 static func book_entries(world: World, life: LifeSystem, limit: int) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	if world == null:
@@ -360,6 +372,8 @@ static func event_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 	## Casella del luogo (per la voce che si tocca e sposta la camera).
 	var place_x: int = -1
 	var place_y: int = -1
+	## Frase in coda alla voce (oggi solo i testimoni di un furto).
+	var tail: String = ""
 	match type:
 		"birth":
 			key = "chron_birth"
@@ -453,6 +467,35 @@ static func event_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 			if label_now == SocialSystem.LABEL_ENEMY:
 				key = gendered("chron_relation_enemy", other_female)
 			args = [mine_name, other_name, date]
+		SocialSystem.EVENT_THEFT_WITNESSED:
+			# Il furto lo racconta l'evento `theft` che l'ha fatto nascere (il suo
+			# id sta in `report`): da lì vengono la vittima e quanto cibo è
+			# passato di mano. Il numero dei testimoni è quello di questo evento.
+			var report: int = int(data.get("report", -1))
+			var theft: Dictionary = {} if world == null else world.events.get_event(report)
+			if theft.is_empty():
+				return {}
+			var thief_name: String = person_name_cached(life, subject, cache)
+			var theft_data: Dictionary = theft.get("data", {})
+			var robbed: int = int(theft_data.get("victim", data.get("victim", -1)))
+			var robbed_name: String = person_name_cached(life, robbed, cache)
+			if thief_name.is_empty() or robbed_name.is_empty():
+				return {}
+			var thief_female: bool = false
+			if life != null:
+				thief_female = int(life.person_info(subject).get("sex", LifePopulation.SEX_MALE)) \
+						== LifePopulation.SEX_FEMALE
+			key = "chron_theft"
+			args = [thief_name, int(theft_data.get("amount", 0)), robbed_name, date]
+			# Chi l'ha visto: una persona o molte. Senza nessuno (un rapporto già
+			# conosciuto da tutti) la coda non si scrive, invece di dire «in 0».
+			var witness_count: int = 0
+			if data.get("witnesses") is Array:
+				witness_count = Array(data.get("witnesses")).size()
+			if witness_count == 1:
+				tail = text(gendered("chron_theft_one", thief_female))
+			elif witness_count > 1:
+				tail = text(gendered("chron_theft_many", thief_female)) % witness_count
 		_:
 			return {}
 	var entry_text: String = text(key) % args
@@ -460,6 +503,8 @@ static func event_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 		var reason: String = relation_why(data.get("cause", []))
 		if not reason.is_empty():
 			entry_text += "\n" + reason
+	if not tail.is_empty():
+		entry_text += "; " + tail
 	return {
 		"key": key,
 		"text": entry_text,
@@ -470,11 +515,12 @@ static func event_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 		"y": place_y,
 	}
 
-## Una voce del Libro degli interventi da un evento `divine_*`; {} se l'evento
-## non è un intervento. Con il blocco «credenze» (`belief`) la voce dice anche
-## cosa ne resta oggi: «visto da N · lo ricordano oggi M» o «dimenticato (anno
-## X)»; senza quel blocco (o se il miracolo non è ancora passato di lì) la riga
-## in più non compare, invece di inventare numeri.
+## Una voce del Libro degli interventi da un evento `divine_*` o da un `theft`
+## chiesto dal dio; {} se l'evento non è un intervento. Con il blocco
+## «credenze» (`belief`) la voce dice anche cosa ne resta oggi: «visto da N · lo
+## ricordano oggi M» o «dimenticato (anno X)»; senza quel blocco (o se il
+## miracolo non è ancora passato di lì) la riga in più non compare, invece di
+## inventare numeri.
 static func book_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 		belief: BeliefSystem = null) -> Dictionary:
 	var type: String = str(event.get("type", ""))
@@ -503,6 +549,12 @@ static func book_entry(event: Dictionary, life: LifeSystem, cache: Dictionary,
 		"divine_kill":
 			head = text("book_kill_head") % [name, date]
 			consequence = text("book_death_consequence") % name
+		LifeSystem.EVENT_THEFT:
+			var robbed_name: String = person_name_cached(life, int(data.get("victim", -1)), cache)
+			if name.is_empty() or robbed_name.is_empty():
+				return {}
+			head = text("book_steal_head") % [name, robbed_name, date]
+			consequence = text("book_steal_amount") % int(data.get("amount", 0))
 		_:
 			return {}
 	var info: Dictionary = {} if belief == null else belief.miracle_info(int(event.get("id", 0)))
@@ -806,6 +858,7 @@ static func relation_why(cause: Variant) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	var passive: int = 0
 	var compatibility: int = 0
+	var thefts: int = 0
 	var family: bool = false
 	for value: Variant in Array(cause):
 		var line: String = str(value)
@@ -813,10 +866,16 @@ static func relation_why(cause: Variant) -> String:
 			passive = line.trim_prefix(CAUSE_PASSIVE_PREFIX).strip_edges().to_int()
 		elif line.begins_with(CAUSE_COMPATIBILITY_PREFIX):
 			compatibility = line.trim_prefix(CAUSE_COMPATIBILITY_PREFIX).strip_edges().to_int()
+		elif line.begins_with(CAUSE_THEFT_PREFIX):
+			thefts = _theft_count(line.trim_prefix(CAUSE_THEFT_PREFIX))
 		elif line == CAUSE_FAMILY:
 			family = true
 	if family:
 		parts.append(text("chron_relation_why_family"))
+	if thefts == 1:
+		parts.append(text("chron_relation_why_theft_one"))
+	elif thefts > 1:
+		parts.append(text("chron_relation_why_theft") % thefts)
 	if passive > 0:
 		parts.append(text("chron_relation_why_after") % passive)
 	if compatibility > 0:
@@ -825,12 +884,21 @@ static func relation_why(cause: Variant) -> String:
 		parts.append(text("chron_relation_why_different"))
 	return ", ".join(parts)
 
+## Quanti furti visti in una causa `theft_seen xN -20`: la parte dopo la «x» è
+## il contatore (il numero dopo è il valore dell'opinione e non serve qui).
+static func _theft_count(rest: String) -> int:
+	var numbers: PackedStringArray = rest.strip_edges().split(" ", false)
+	if numbers.is_empty():
+		return 0
+	return maxi(0, numbers[0].to_int())
+
 # --- riga dei poteri ---------------------------------------------------------
 
 ## Frase della riga che racconta un potere andato a segno, da un evento del
 ## registro; stringa vuota se l'evento non è un potere divino. Racconta la
 ## salute prima e dopo (o dice che la persona stava già bene, quando la
-## guarigione non cambia la salute).
+## guarigione non cambia la salute); per il furto dice chi ha derubato chi e
+## quanto cibo è passato di mano.
 static func power_toast(event: Dictionary, life: LifeSystem) -> String:
 	var type: String = str(event.get("type", ""))
 	if not BOOK_TYPES.has(type):
@@ -853,6 +921,11 @@ static func power_toast(event: Dictionary, life: LifeSystem) -> String:
 			return text("toast_harm") % [name, before_percent, after_harm]
 		"divine_kill":
 			return text("toast_kill") % name
+		LifeSystem.EVENT_THEFT:
+			var robbed_name: String = person_name(life, int(data.get("victim", -1)))
+			if robbed_name.is_empty():
+				return ""
+			return text("toast_steal") % [name, robbed_name, int(data.get("amount", 0))]
 	return ""
 
 # --- biografia ---------------------------------------------------------------
