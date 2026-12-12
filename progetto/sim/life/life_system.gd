@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Logica dei testimoni adattata da Veloren rtsim (c) Veloren contributors, GPL-3.0-or-later (vedi COPYRIGHT.md).
 class_name LifeSystem
 extends SimSystem
 ## Blocco «vita»: il villaggio delle persone. Un prato vicino all'acqua, case
@@ -32,6 +33,11 @@ const SYSTEM_NAME: String = "life"
 const COMMAND_HEAL: String = "life_heal"
 const COMMAND_HARM: String = "life_harm"
 const COMMAND_KILL: String = "life_kill"
+## Comando con cui un altro blocco (o il giocatore) fa rubare il cibo: `thief` e
+## `victim` devono essere vivi, diversi, vicini e la vittima deve portare cibo.
+## Come in Veloren il furto non nasce da una scelta della persona: lo chiede solo
+## un comando.
+const COMMAND_STEAL: String = "life_steal"
 ## Comando con cui un altro blocco (le credenze) fa evitare un'area: `area` è
 ## l'id del luogo, `x`/`y` il centro, `radius` il raggio e `active` dice se
 ## l'area va evitata o no.
@@ -56,6 +62,10 @@ const EVENT_VILLAGE_FOUNDED: String = "village_founded"
 const EVENT_DIVINE_HEAL: String = "divine_heal"
 const EVENT_DIVINE_HARM: String = "divine_harm"
 const EVENT_DIVINE_KILL: String = "divine_kill"
+## Evento del furto riuscito: `subject` è il ladro, i dati sono `command_id`,
+## `victim`, `amount` e la casella `x`/`y` del furto. Lo legge il blocco
+## «social», che ne fa un rapporto per i testimoni (Veloren, `on_theft`).
+const EVENT_THEFT: String = "theft"
 ## Comando con cui un altro blocco (o, un giorno, il giocatore) assegna un lavoro
 ## a una persona al posto della scelta automatica: argomenti `id` e `action`
 ## («chop» o «build»), più `x`/`y` per il bosco e `site` per il cantiere.
@@ -471,6 +481,10 @@ func tick(world: World) -> void:
 ## Accetta anche `life_avoid_area` (area, x, y, radius, active): aggiorna
 ## l'elenco delle aree da evitare, che la scelta dei posti legge. Argomenti
 ## mancanti, fuori mappa o del tipo sbagliato vengono rifiutati.
+##
+## E `life_steal` (thief, victim): il furto del cibo di Veloren, che nasce solo
+## da un comando (il «giocatore» che ruba) e registra l'evento `theft` che il
+## blocco «social» trasforma in un rapporto per i testimoni.
 func apply_command(world: World, cmd: Dictionary) -> bool:
 	var type: String = str(cmd.get("type", ""))
 	if type == COMMAND_AVOID_AREA:
@@ -479,6 +493,9 @@ func apply_command(world: World, cmd: Dictionary) -> bool:
 	if type == COMMAND_ASSIGN:
 		_ensure_bindings(world)
 		return _apply_assign(cmd)
+	if type == COMMAND_STEAL:
+		_ensure_bindings(world)
+		return _apply_steal(world, cmd)
 	if type != COMMAND_HEAL and type != COMMAND_HARM and type != COMMAND_KILL:
 		return false
 	_ensure_bindings(world)
@@ -560,6 +577,40 @@ func _apply_assign(cmd: Dictionary) -> bool:
 		return false
 	return _start_work(id, action, Vector2i(int(plan["x"]), int(plan["y"])),
 			int(plan.get("cell", -1)), int(plan.get("site", -1)))
+
+## Applica `life_steal` (thief, victim): il ladro prende il cibo della vittima,
+## al massimo quanto ne sta nel suo posto libero (`carry_capacity` meno il cibo
+## che già porta). Falso se uno dei due non è vivo, se sono la stessa persona, se
+## sono a più di una casella di distanza (anche in diagonale), se la vittima non
+## porta cibo o se il ladro non ha posto. Il comando registra l'evento `theft`
+## con il ladro come soggetto e la sua casella.
+func _apply_steal(world: World, cmd: Dictionary) -> bool:
+	var args: Dictionary = cmd.get("args", {})
+	var thief: int = int(args.get("thief", -1))
+	var victim: int = int(args.get("victim", -1))
+	if thief == victim or not population.is_alive(thief) or not population.is_alive(victim):
+		return false
+	if absi(int(population.pos_x[thief]) - int(population.pos_x[victim])) > 1:
+		return false
+	if absi(int(population.pos_y[thief]) - int(population.pos_y[victim])) > 1:
+		return false
+	var food: int = int(population.carried_food[victim])
+	if food <= 0:
+		return false
+	var room: int = _carry_capacity - int(population.carried_food[thief])
+	if room <= 0:
+		return false
+	var amount: int = mini(food, room)
+	population.carried_food[victim] = food - amount
+	population.carried_food[thief] = int(population.carried_food[thief]) + amount
+	world.events.add(world.clock.tick, EVENT_THEFT, thief, {
+		"command_id": int(cmd.get("id", -1)),
+		"victim": victim,
+		"amount": amount,
+		"x": int(population.pos_x[thief]),
+		"y": int(population.pos_y[thief]),
+	})
+	return true
 
 ## Fissa l'obiettivo di un lavoro scelto (dalla decisione automatica o da un
 ## comando) e i dati del lavoro; falso se non c'è cammino.

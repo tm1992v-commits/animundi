@@ -8,6 +8,10 @@
 	"family_interaction": 5,
 	"partner_romance": 30,
 	"passive_chance": 0.05,
+	"witness_radius": 24,
+	"theft_reputation": -20,
+	"theft_cap": -60,
+	"theft_memory_days": 1.5,
 	"attraction": {
 		"romance": 10,
 		"romantic_compatibility": 5
